@@ -19,20 +19,22 @@ class MapsService {
   static Future<bool> _launchExternally(Uri uri) =>
       launchUrl(uri, mode: LaunchMode.externalApplication);
 
-  /// Turn-by-turn directions to the shop, falling back to its address when the
-  /// payload has no coordinates.
+  /// Turn-by-turn directions to the shop.
+  ///
+  /// The destination is the shop's name and address rather than a raw
+  /// coordinate pair: Google Maps resolves the place itself, which keeps the
+  /// pin on the café even when the directory's coordinates are approximate.
   Uri directionsUri(CoffeeShopModel shop) {
-    final destination =
-        shop.hasCoordinates ? '${shop.latitude},${shop.longitude}' : _query(shop);
+    final destination = _query(shop);
     return Uri.parse(
       'https://www.google.com/maps/dir/?api=1'
       '&destination=$destination&travelmode=driving',
     );
   }
 
-  /// Drops a pin on the shop (or searches for it by name and address).
+  /// Drops a pin on the shop by searching for its name and address.
   Uri searchUri(CoffeeShopModel shop) {
-    final target = shop.hasCoordinates ? '${shop.latitude},${shop.longitude}' : _query(shop);
+    final target = _query(shop);
     return Uri.parse('https://www.google.com/maps/search/?api=1&query=$target');
   }
 

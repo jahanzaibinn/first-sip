@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-11T08:30:00Z",
+  "updatedAt": "2026-11-28T09:00:00Z",
   "currency": "PKR",
   "shops": [
     {
@@ -15,8 +15,8 @@
       "signatureDrinks": ["V60 Pour Over", "Ethiopian Single Origin", "Flat White"],
       "mustTry": ["Ethiopian V60", "Cardamom Bun", "Iced Filter"],
       "addressHint": "Khayaban-e-Ittehad, DHA Phase 5",
-      "lat": 24.80242,
-      "lng": 67.06351,
+      "lat": 24.818757,
+      "lng": 67.039538,
       "badges": ["Specialty Pour Over", "Single Origin"],
       "menu": [
         {"name": "Flat White", "price": 750, "note": "Medium-dark house blend"},
@@ -38,8 +38,8 @@
       "signatureDrinks": ["Flat White", "Cortado", "Iced Latte"],
       "mustTry": ["Flat White", "Cortado", "Cold Brew"],
       "addressHint": "Off Main Clifton Road, Clifton Block 4",
-      "lat": 24.81345,
-      "lng": 67.02986,
+      "lat": 24.8102,
+      "lng": 67.032,
       "badges": ["Premium Arabica", "Espresso Bar"],
       "menu": [
         {"name": "Cortado", "price": 800, "note": "50/50 espresso and milk"},
@@ -61,8 +61,8 @@
       "signatureDrinks": ["Spanish Latte", "Pistachio Latte", "Double Espresso"],
       "mustTry": ["Pistachio Latte", "Spanish Latte", "Batch Brew"],
       "addressHint": "Shahbaz Commercial Area, DHA Phase 6",
-      "lat": 24.80651,
-      "lng": 67.07509,
+      "lat": 24.8077,
+      "lng": 67.061,
       "badges": ["Specialty Espresso", "Balanced Syrups"],
       "menu": [
         {"name": "Double Espresso", "price": 850},
@@ -107,8 +107,8 @@
       "signatureDrinks": ["Cappuccino", "V60 Pour Over", "Mocha"],
       "mustTry": ["Cappuccino", "Pour Over", "Brownie"],
       "addressHint": "Block H, North Nazimabad",
-      "lat": 24.94201,
-      "lng": 67.03257,
+      "lat": 24.9401,
+      "lng": 67.0507,
       "badges": ["North Karachi", "Value Pours"],
       "menu": [
         {"name": "Cappuccino", "price": 650},

@@ -117,10 +117,19 @@ class CoffeeShopModel {
 
   bool get hasCoordinates => latitude != null && longitude != null;
 
-  /// Free-text fallback for map links when the payload has no coordinates.
+  /// What Google Maps is asked to find. A name and address resolves to the
+  /// real place, which is more reliable than an approximate coordinate pair.
   String get mapsQuery {
-    final address = addressHint.isEmpty ? area : addressHint;
-    return [name, if (address.isNotEmpty) address, 'Karachi'].join(', ');
+    final hint = addressHint.trim();
+    final areaName = area.trim();
+    final generic = hint.toLowerCase().startsWith('branches') ||
+        areaName.toLowerCase().contains('multiple');
+    final locality = generic
+        ? ''
+        : hint.isNotEmpty
+            ? hint
+            : areaName;
+    return [name, if (locality.isNotEmpty) locality, 'Karachi'].join(', ');
   }
 
   bool get isLateNight => categories.contains(ShopCategory.lateNight);

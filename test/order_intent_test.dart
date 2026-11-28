@@ -62,6 +62,21 @@ void main() {
       expect(intent.signals, contains('under PKR 800'));
     });
 
+    test('reads a roman Urdu size before the drink', () {
+      final intent = parser.parse('bara cappuccino');
+
+      expect(intent.size, 'Large');
+      expect(intent.drink, 'Cappuccino');
+      expect(intent.signals, contains('large'));
+    });
+
+    test('matches size words only as whole words', () {
+      final intent = parser.parse('the barista suggested a latte');
+
+      expect(intent.size, isNull);
+      expect(intent.drink, 'Latte');
+    });
+
     test('ignores punctuation and Arabic letter variants', () {
       final intent = parser.parse('ٹھنڈی كافی، please!');
       expect(intent.temperature, CoffeeTemperature.iced);
@@ -102,6 +117,24 @@ void main() {
       expect(order.pricePkr, 1400);
       expect(order.menuItem?.name, 'Pistachio Latte');
       expect(order.reason, contains('live menu'));
+    });
+
+    test('keeps a spoken size when a bare menu row wins', () {
+      final order = OrderSuggestions.suggest(
+        'bara cappuccino',
+        shop: CoffeeShopModel.fromJson(const {
+          'id': 'mazi',
+          'name': 'Mazi Specialty Coffee',
+          'area': 'North Nazimabad',
+          'menu': [
+            {'name': 'Cappuccino', 'price': 650},
+          ],
+        }),
+      );
+
+      expect(order.drinkName, 'Large Cappuccino');
+      expect(order.pricePkr, 650);
+      expect(order.urduPhrase, contains('بڑا'));
     });
 
     test('will not suggest a menu item above the spoken budget', () {

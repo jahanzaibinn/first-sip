@@ -128,9 +128,18 @@ class OrderIntentParser {
   };
 
   static const Map<String, List<String>> _sizeWords = {
-    'Small': ['چھوٹا', 'چھوٹی', 'small', 'chota', 'choti'],
-    'Medium': ['میڈیم', 'درمیانہ', 'درمیانی', 'medium', 'mediam'],
-    'Large': ['بڑا', 'بڑی', 'large', 'bara', 'bari'],
+    'Small': [
+      'چھوٹا', 'چھوٹی', 'چھوٹے',
+      'small', 'little', 'chota', 'choti', 'chhota', 'chhoti', 'chotta',
+    ],
+    'Medium': [
+      'میڈیم', 'درمیانہ', 'درمیانی',
+      'medium', 'mediam', 'regular', 'darmiyana', 'darmiyani',
+    ],
+    'Large': [
+      'بڑا', 'بڑی', 'بڑے', 'بارا', 'برا',
+      'large', 'big', 'bara', 'bari', 'baraa', 'barra', 'bada', 'badi',
+    ],
   };
 
   static const List<String> _budgetWords = [
@@ -207,6 +216,7 @@ class OrderIntentParser {
     for (final entry in _sizeWords.entries) {
       if (_has(text, entry.value)) {
         size = entry.key;
+        signals.add(size.toLowerCase());
         break;
       }
     }
@@ -257,8 +267,22 @@ class OrderIntentParser {
     return text.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
-  static bool _has(String text, List<String> words) =>
-      words.any((word) => text.contains(normalise(word)));
+  /// Matches phrases anywhere in the sentence, but single words only as whole
+  /// tokens — otherwise `bari`/`ice`/`under` would fire inside `barista`,
+  /// `spice` and `thunder` and misread a plain sentence.
+  static bool _has(String text, List<String> words) {
+    final tokens = text.split(' ').toSet();
+    for (final word in words) {
+      final needle = normalise(word);
+      if (needle.isEmpty) continue;
+      if (needle.contains(' ')) {
+        if (text.contains(needle)) return true;
+      } else if (tokens.contains(needle)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// `caramel` → `Caramel`, for labels and the counter phrase.
   static String _label(String flavour) =>
@@ -303,7 +327,7 @@ class OrderSuggestions {
     ].join(' ');
 
     final match = _bestMenuMatch(shop, intent, core, milkName, temperature);
-    final name = match?.name ?? composed;
+    final name = match == null ? composed : _sizedName(match.name, intent.size);
 
     final flavour = intent.flavour;
     final flavourInName =
@@ -355,6 +379,17 @@ class OrderSuggestions {
     }
     final sweetWord = sweetness == Sweetness.half ? 'half-sweet' : 'fully sweet';
     return 'I\'d like a $drinkName with $sweetWord $flavour, please.';
+  }
+
+  /// A menu row is usually just `Cappuccino`, so a spoken size ("bara
+  /// cappuccino") would be lost when the row wins. Add it unless the row
+  /// already names a size.
+  static String _sizedName(String menuName, String? size) {
+    if (size == null) return menuName;
+    final lower = menuName.toLowerCase();
+    const sizeMarkers = ['small', 'medium', 'regular', 'large', 'big'];
+    if (sizeMarkers.any(lower.contains)) return menuName;
+    return '$size $menuName';
   }
 
   static String _defaultDrink(OrderIntent intent) {

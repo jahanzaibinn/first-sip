@@ -134,7 +134,7 @@ void main() {
   });
 
   group('MapsService', () {
-    test('builds a driving-directions link with coordinates', () {
+    test('names the shop in a driving-directions link so Maps finds the place', () {
       final shop = CoffeeShopModel.fromJson(const {
         'name': 'FLOC',
         'lat': 24.80242,
@@ -144,11 +144,13 @@ void main() {
       final uri = MapsService().directionsUri(shop);
       expect(uri.host, 'www.google.com');
       expect(uri.path, '/maps/dir/');
-      expect(uri.queryParameters['destination'], '24.80242,67.06351');
+      // Coordinates are only used for distance estimates; sending them as the
+      // destination lands on the wrong place when the pin is approximate.
+      expect(uri.queryParameters['destination'], 'FLOC, Karachi');
       expect(uri.queryParameters['travelmode'], 'driving');
     });
 
-    test('falls back to a name and address search without coordinates', () {
+    test('searches by name and address without coordinates', () {
       final shop = CoffeeShopModel.fromJson(const {
         'name': 'Coffee Wagera',
         'area': 'Gulshan',
