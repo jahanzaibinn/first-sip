@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../controllers/navigation_controller.dart';
 import '../theme/app_colors.dart';
 import 'bean_guide_screen.dart';
+import 'coffee_lab_screen.dart';
 import 'home_screen.dart';
 import 'order_builder_screen.dart';
 import 'shop_directory_screen.dart';
@@ -25,6 +26,7 @@ class MainShell extends StatelessWidget {
             BeanGuideScreen(),
             OrderBuilderScreen(),
             ShopDirectoryScreen(),
+            CoffeeLabScreen(),
           ],
         ),
       ),
@@ -43,6 +45,7 @@ class _CoffeeNavBar extends StatelessWidget {
     (Icons.menu_book_rounded, 'Beans'),
     (Icons.local_cafe_rounded, 'Order'),
     (Icons.place_rounded, 'Spots'),
+    (Icons.science_rounded, 'Brew Lab'),
   ];
 
   @override
@@ -94,6 +97,7 @@ class _CoffeeNavBar extends StatelessWidget {
                                   .textTheme
                                   .labelSmall
                                   ?.copyWith(
+                                    fontSize: 10,
                                     color: selected
                                         ? AppColors.espresso
                                         : AppColors.mutedGray,

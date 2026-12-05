@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../controllers/home_controller.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_section_header.dart';
+import '../widgets/coffee_compass_mark.dart';
 import '../widgets/shop_cards.dart';
 import '../widgets/soft_card.dart';
 
@@ -60,6 +61,8 @@ class HomeScreen extends GetView<HomeController> {
             const _Reveal(child: _DailyPourCard()),
             const SizedBox(height: 16),
             const _Reveal(child: _BeanTeaser()),
+            const SizedBox(height: 16),
+            const _Reveal(child: _AboutCard()),
           ],
         ),
       ),
@@ -526,6 +529,47 @@ class _BeanTeaser extends GetView<HomeController> {
             Icons.arrow_outward_rounded,
             color: AppColors.caramelDeep,
             size: 20,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// About/Info block carrying the full brand name.
+class _AboutCard extends StatelessWidget {
+  const _AboutCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SoftCard(
+      color: AppColors.almond,
+      borderRadius: 22,
+      showShadow: false,
+      padding: const EdgeInsets.all(15),
+      child: Row(
+        children: [
+          const CoffeeCompassMark(size: 46),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Karachi Coffee Compass',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: AppColors.espresso,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Your Specialty Coffee & Café Guide · v1.0.0',
+                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
+                ),
+              ],
+            ),
           ),
         ],
       ),

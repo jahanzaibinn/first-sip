@@ -1,13 +1,20 @@
 # Karachi Coffee Compass
 
 A complete Flutter app that teaches you the beans, recommends a drink from a two-step
-taste quiz, lets you build the exact phrase to say at the counter, and maps out six
-Karachi coffee spots worth the drive.
+taste quiz, lets you build the exact phrase to say at the counter, blends your own cup in
+the Brew Lab, and maps out six Karachi coffee spots worth the drive.
 
-Built with Flutter 3.x, GetX and Google Fonts. No image assets — every visual is drawn
-from the palette, Material icons, gradients and reactive state.
+Built with Flutter 3.x, GetX and Google Fonts. Apart from the generated launcher icon,
+every visual is drawn from the palette, Material icons, gradients and reactive state.
+
+On the launcher the app is **Coffee Compass**; in full it is **Karachi Coffee Compass**.
 
 ## Feature tour
+
+The app opens on a full-screen, colour-shifting splash — deep espresso → dark roast →
+caramel → almond → cream — that hands off to the dashboard after 2.8 seconds. Text and
+emblem flip between cream and espresso from `computeLuminance()` so they stay readable
+through the whole gradient.
 
 | Tab | What it does |
 | --- | --- |
@@ -15,6 +22,7 @@ from the palette, Material icons, gradients and reactive state.
 | **Beans** | Arabica vs Robusta toggle with origin, roast, aroma, taste meters and a fun fact, plus an expandable milk-to-espresso ratio breakdown (Espresso → Cortado → Cappuccino → Latte) and a caffeine comparison. |
 | **Order** | Five chip groups (size/temperature, base, milk, sweetness, flavour) driving a pinned live order-phrase banner with a one-tap copy button, caffeine and calorie estimates. |
 | **Spots** | Search plus filters (Specialty, Workspace, Late Night, Budget). Cards open a full profile; long-press opens a quick bottom sheet. |
+| **Brew Lab** | The interactive Coffee Color Lab: step coffee (0–4 tbsp), sugar (0–4 tsp) and milk (0–200 ml) and watch an animated glass fill, blend colour and crema, name the drink and describe the taste. One tap resets the cup. |
 
 The quiz lives on its own route: two questions (taste preference × energy goal) resolve
 through a 16-entry matrix to one of 16 curated drinks, then show a taste profile,
@@ -48,19 +56,22 @@ Requirements:
 ```
 lib/
 ├── main.dart                 # GetMaterialApp, theme, initial binding/route
-├── bindings/                 # AppBinding, MainShellBinding, QuizBinding
-├── routes/                   # AppRoutes + AppPages (shell, quiz, shop detail)
+├── bindings/                 # AppBinding, SplashBinding, MainShellBinding,
+│                             # QuizBinding
+├── routes/                   # AppRoutes + AppPages (splash, shell, quiz,
+│                             # shop detail, voice order)
 ├── models/                   # CoffeeBeanModel, DrinkRecommendationModel,
 │                             # CoffeeShopModel, BrewOption, QuizStep, MilkRatio
 ├── data/                     # Static content: beans, quiz, order options,
 │                             # drink catalog + matrix, filter taxonomy
 ├── services/                 # CoffeeApiService (HTTP + JSON parsing)
-├── controllers/              # QuizController, OrderBuilderController,
+├── controllers/              # SplashController, CoffeeLabController,
+│                             # QuizController, OrderBuilderController,
 │                             # ShopDirectoryController, HomeController,
 │                             # BeanGuideController, NavigationController
 ├── theme/                    # AppColors + AppTheme (Material 3)
-├── widgets/                  # SoftCard, SelectableChip, meters, shop cards,
-│                             # quick sheet, section header
+├── widgets/                  # SoftCard, CoffeeCompassMark, SelectableChip,
+│                             # meters, shop cards, quick sheet, header
 ├── utils/                    # Shop category icon/tint mapping
 └── views/                    # MainShell (bottom nav) + the five screens
 ```
@@ -122,6 +133,23 @@ scale with size.
 
 Supporting tones (crema, hazelnut, oat, mint, chili) live in `lib/theme/app_colors.dart`.
 
+### App icon
+
+The launcher icon is generated, not hand-drawn:
+
+```bash
+python3 tool/generate_app_icon.py   # needs Pillow
+```
+
+It writes `assets/icon/app_icon.png` (1024×1024 espresso tile) and
+`assets/icon/app_icon_foreground.png` (transparent adaptive layer). Both are wired up
+in `pubspec.yaml` under `flutter_launcher_icons`, which also sets the Android adaptive
+background to `#1E100A`. Regenerate the native mipmaps and iOS icon set with:
+
+```bash
+dart run flutter_launcher_icons
+```
+
 ## Checks
 
 ```bash
@@ -132,4 +160,6 @@ flutter test
 `flutter analyze` is clean. The tests cover the exact counter phrase, black-coffee
 naming, cold-brew temperature locking, size-scaled caffeine, reset behaviour, the
 quiz state machine including result navigation, JSON parsing and PKR derivation,
-HTTP error handling, and the directory controller's loading/error/filter state.
+HTTP error handling, the directory controller's loading/error/filter state, and the
+Brew Lab colour engine (espresso → macchiato → latte → milky beige, sugar crema and
+drink naming).

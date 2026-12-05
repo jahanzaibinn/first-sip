@@ -21,7 +21,7 @@ class KarachiCoffeeCompassApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       initialBinding: AppBinding(),
-      initialRoute: AppRoutes.shell,
+      initialRoute: AppRoutes.splash,
       getPages: AppPages.pages,
       defaultTransition: Transition.cupertino,
       transitionDuration: const Duration(milliseconds: 320),

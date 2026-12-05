@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 
 import '../controllers/bean_guide_controller.dart';
+import '../controllers/coffee_lab_controller.dart';
 import '../controllers/home_controller.dart';
 import '../controllers/order_builder_controller.dart';
 
@@ -11,5 +12,6 @@ class MainShellBinding extends Bindings {
     Get.lazyPut<HomeController>(() => HomeController());
     Get.lazyPut<BeanGuideController>(() => BeanGuideController());
     Get.lazyPut<OrderBuilderController>(() => OrderBuilderController());
+    Get.lazyPut<CoffeeLabController>(() => CoffeeLabController());
   }
 }

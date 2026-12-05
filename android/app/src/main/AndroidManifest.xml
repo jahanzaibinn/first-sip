@@ -6,7 +6,7 @@
     <!-- Voice ordering in Urdu / English. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
-        android:label="Karachi Coffee Compass"
+        android:label="Coffee Compass"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
