@@ -1,3 +1,5 @@
+import 'bank_discount_model.dart';
+
 /// Categories powering the Karachi spot finder filter chips.
 enum ShopCategory {
   specialtyCoffee,
@@ -89,6 +91,10 @@ class CoffeeShopModel {
     this.menu = const [],
     this.latitude,
     this.longitude,
+    this.googlePlaceId,
+    this.googleMapsUri,
+    this.isOpenNow,
+    this.discounts = const [],
     String fallbackPriceRange = '',
   }) : _fallbackPriceRange = fallbackPriceRange;
 
@@ -112,10 +118,72 @@ class CoffeeShopModel {
   final double? latitude;
   final double? longitude;
 
+  /// Google Places `places.id`, the join key for active bank discounts.
+  final String? googlePlaceId;
+
+  /// Canonical Google Maps link from Places (`places.googleMapsUri`).
+  final String? googleMapsUri;
+
+  /// Live open state from `places.currentOpeningHours.openNow`.
+  /// Null when the source does not publish hours.
+  final bool? isOpenNow;
+
+  /// Active bank card offers attached by [ShopDirectoryController].
+  final List<BankDiscountModel> discounts;
+
   /// Only used when the payload carries no priced menu items.
   final String _fallbackPriceRange;
 
   bool get hasCoordinates => latitude != null && longitude != null;
+
+  bool get hasDiscounts => discounts.isNotEmpty;
+
+  bool get hasGoogleMapsUri =>
+      googleMapsUri != null && googleMapsUri!.trim().isNotEmpty;
+
+  /// `Open now`, `Closed now`, or `Hours not listed` when unknown.
+  String get openNowLabel => switch (isOpenNow) {
+        true => 'Open now',
+        false => 'Closed now',
+        null => 'Hours not listed',
+      };
+
+  /// Full address when known, otherwise the neighbourhood.
+  String get displayAddress {
+    final hint = addressHint.trim();
+    if (hint.isNotEmpty) return hint;
+    final areaName = area.trim();
+    if (areaName.isNotEmpty && areaName.toLowerCase() != 'karachi') {
+      return '$areaName, Karachi';
+    }
+    return 'Karachi';
+  }
+
+  CoffeeShopModel copyWithDiscounts(List<BankDiscountModel> entries) {
+    return CoffeeShopModel(
+      id: id,
+      name: name,
+      area: area,
+      tagline: tagline,
+      description: description,
+      vibeTag: vibeTag,
+      openingHours: openingHours,
+      rating: rating,
+      categories: categories,
+      signatureDrinks: signatureDrinks,
+      mustTry: mustTry,
+      addressHint: addressHint,
+      badges: badges,
+      menu: menu,
+      latitude: latitude,
+      longitude: longitude,
+      googlePlaceId: googlePlaceId,
+      googleMapsUri: googleMapsUri,
+      isOpenNow: isOpenNow,
+      discounts: List.unmodifiable(entries),
+      fallbackPriceRange: _fallbackPriceRange,
+    );
+  }
 
   /// What Google Maps is asked to find. A name and address resolves to the
   /// real place, which is more reliable than an approximate coordinate pair.
@@ -234,11 +302,139 @@ class CoffeeShopModel {
       menu: List.unmodifiable(menu),
       latitude: _nullableDouble(json['lat'] ?? json['latitude']),
       longitude: _nullableDouble(json['lng'] ?? json['lon'] ?? json['longitude']),
+      googlePlaceId: _nullableString(
+        json['placeId'] ?? json['googlePlaceId'] ?? json['google_place_id'],
+      ),
+      googleMapsUri: _nullableString(json['googleMapsUri']),
+      isOpenNow: json['openNow'] is bool ? json['openNow'] as bool : null,
+      discounts: _discountsFromJson(json['discounts']),
       fallbackPriceRange: _string(json['priceRange']),
     );
   }
 
+  /// Parses one place from a Google Places API (New) `places:searchText` reply.
+  factory CoffeeShopModel.fromPlaceJson(Map<String, dynamic> json) {
+    final id = _string(json['id']);
+    final name = _string(_displayName(json['displayName']));
+    final address = _string(json['formattedAddress']);
+
+    final hours = json['currentOpeningHours'];
+    final hoursMap = hours is Map ? Map<String, dynamic>.from(hours) : null;
+    final openingHours = <String>[];
+    final rawWeek = hoursMap?['weekdayDescriptions'];
+    if (rawWeek is List) {
+      for (final entry in rawWeek) {
+        final line = entry?.toString().trim() ?? '';
+        if (line.isNotEmpty) openingHours.add(line);
+      }
+    }
+
+    double? latitude;
+    double? longitude;
+    final location = json['location'];
+    if (location is Map) {
+      latitude = _nullableDouble(location['latitude']);
+      longitude = _nullableDouble(location['longitude']);
+    }
+
+    final area = _areaFromAddress(address);
+    final openNow = hoursMap?['openNow'];
+
+    return CoffeeShopModel(
+      id: id.isEmpty ? _slug(name) : id,
+      googlePlaceId: id.isEmpty ? null : id,
+      name: name,
+      area: area,
+      tagline:
+          area.isEmpty ? 'Specialty coffee · Karachi' : 'Specialty coffee · $area',
+      description:
+          'Live listing from Google Maps. Check today\'s hours, rating and '
+          'card discounts before you head out.',
+      vibeTag: 'Google Maps listing',
+      openingHours: openingHours.join('\n'),
+      rating: _double(json['rating']),
+      categories: const [ShopCategory.specialtyCoffee],
+      signatureDrinks: const [],
+      mustTry: const [],
+      addressHint: address,
+      badges: const [],
+      latitude: latitude,
+      longitude: longitude,
+      googleMapsUri: _nullableString(json['googleMapsUri']),
+      isOpenNow: openNow is bool ? openNow : null,
+    );
+  }
+
+  static Object? _displayName(Object? value) {
+    if (value is Map) return value['text'];
+    return value;
+  }
+
+  static List<BankDiscountModel> _discountsFromJson(Object? value) {
+    if (value is! List) return const [];
+    final offers = <BankDiscountModel>[];
+    for (final entry in value) {
+      if (entry is! Map) continue;
+      final offer = BankDiscountModel.fromJson(Map<String, dynamic>.from(entry));
+      if (offer.isValid) offers.add(offer);
+    }
+    return List.unmodifiable(offers);
+  }
+
+  /// Neighbourhoods recognised inside a Google formatted address, longest
+  /// names first so `DHA Phase 6` wins over `DHA`.
+  static const List<String> _knownAreas = [
+    'DHA Phase 8',
+    'DHA Phase 7',
+    'DHA Phase 6',
+    'DHA Phase 5',
+    'DHA Phase 4',
+    'DHA Phase 2',
+    'DHA Phase 1',
+    'DHA',
+    'Clifton',
+    'North Nazimabad',
+    'Bahadurabad',
+    'Tipu Sultan',
+    'Gulshan-e-Iqbal',
+    'Gulshan',
+    'Shahbaz Commercial',
+    'PECHS',
+    'Saddar',
+    'Tariq Road',
+    'Korangi',
+    'Malir',
+    'Gulistan-e-Johar',
+    'Federal B Area',
+    'Nazimabad',
+    'Bath Island',
+  ];
+
+  static String _areaFromAddress(String address) {
+    final lower = address.toLowerCase();
+    if (lower.isNotEmpty) {
+      for (final area in _knownAreas) {
+        if (lower.contains(area.toLowerCase())) return area;
+      }
+      final parts = address
+          .split(',')
+          .map((part) => part.trim())
+          .where((part) => part.isNotEmpty)
+          .toList();
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].toLowerCase() == 'karachi' && i > 0) return parts[i - 1];
+      }
+      if (parts.isNotEmpty) return parts.first;
+    }
+    return 'Karachi';
+  }
+
   static String _string(Object? value) => value?.toString().trim() ?? '';
+
+  static String? _nullableString(Object? value) {
+    final text = _string(value);
+    return text.isEmpty ? null : text;
+  }
 
   static double _double(Object? value) {
     if (value is num) return value.toDouble();

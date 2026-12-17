@@ -99,20 +99,34 @@ class _ShopQuickSheet extends StatelessWidget {
           _InfoRow(
             icon: Icons.schedule_rounded,
             label: 'Opening hours',
-            value: shop.openingHours,
+            value: shop.openingHours.trim().isEmpty
+                ? shop.openNowLabel
+                : shop.openingHours,
           ),
-          const SizedBox(height: 10),
-          _InfoRow(
-            icon: Icons.payments_outlined,
-            label: 'Price range',
-            value: shop.priceRange,
-          ),
-          const SizedBox(height: 10),
-          _InfoRow(
-            icon: Icons.auto_awesome_rounded,
-            label: 'Vibe',
-            value: shop.vibeTag,
-          ),
+          if (shop.menu.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _InfoRow(
+              icon: Icons.payments_outlined,
+              label: 'Price range',
+              value: shop.priceRange,
+            ),
+          ],
+          if (shop.vibeTag.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _InfoRow(
+              icon: Icons.auto_awesome_rounded,
+              label: 'Vibe',
+              value: shop.vibeTag,
+            ),
+          ],
+          if (shop.addressHint.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _InfoRow(
+              icon: Icons.place_outlined,
+              label: 'Address',
+              value: shop.addressHint,
+            ),
+          ],
           const SizedBox(height: 16),
           Wrap(
             spacing: 6,

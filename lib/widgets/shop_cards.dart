@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/bank_discount_model.dart';
 import '../models/coffee_shop_model.dart';
 import '../theme/app_colors.dart';
 import '../utils/shop_style.dart';
@@ -48,7 +49,83 @@ class _RatingPill extends StatelessWidget {
           const Icon(Icons.star_rounded, size: 13, color: AppColors.caramel),
           const SizedBox(width: 3),
           Text(
-            rating.toStringAsFixed(1),
+            rating > 0 ? rating.toStringAsFixed(1) : 'New',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: AppColors.espresso,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Green "Open now" or red "Closed now" pill from Places opening hours.
+class _OpenPill extends StatelessWidget {
+  const _OpenPill({required this.shop});
+
+  final CoffeeShopModel shop;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = shop.isOpenNow;
+    if (open == null) return const SizedBox.shrink();
+    final color = open ? AppColors.mint : AppColors.chili;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            open ? 'Open now' : 'Closed now',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One matched active bank card discount, e.g. `Meezan Bank · 50% off`.
+class _DiscountPill extends StatelessWidget {
+  const _DiscountPill({required this.offer});
+
+  final BankDiscountModel offer;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.caramel.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.caramel.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.local_offer_rounded,
+            size: 11,
+            color: AppColors.caramelDeep,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            offer.summary,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: AppColors.espresso,
                   fontWeight: FontWeight.w600,
@@ -73,6 +150,12 @@ class SpotlightShopCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final footerLabel = shop.hasDiscounts
+        ? shop.discounts.first.summary
+        : shop.menu.isEmpty
+            ? shop.openNowLabel
+            : shop.priceRange;
+
     return SizedBox(
       width: 266,
       child: SoftCard(
@@ -120,11 +203,15 @@ class SpotlightShopCard extends StatelessWidget {
                     color: AppColors.mutedGray,
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    shop.area,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: AppColors.mutedGray,
-                        ),
+                  Flexible(
+                    child: Text(
+                      shop.area,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: AppColors.mutedGray,
+                          ),
+                    ),
                   ),
                 ],
               ),
@@ -134,9 +221,13 @@ class SpotlightShopCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    shop.priceRange,
+                    footerLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: AppColors.hazelnut,
+                          color: shop.hasDiscounts
+                              ? AppColors.caramelDeep
+                              : AppColors.hazelnut,
                           fontWeight: FontWeight.w600,
                         ),
                   ),
@@ -162,25 +253,33 @@ class SpotlightShopCard extends StatelessWidget {
   }
 }
 
-/// Full-width list card used in the Karachi spot finder.
+/// Full-width list card used in the Karachi spot finder. Shows live open or
+/// closed status, rating, address, matched bank discounts and a Google Maps
+/// button.
 class DirectoryShopCard extends StatelessWidget {
   const DirectoryShopCard({
     super.key,
     required this.shop,
     required this.onTap,
     this.onLongPress,
+    this.onGoogleMaps,
     this.distanceLabel,
   });
 
   final CoffeeShopModel shop;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final VoidCallback? onGoogleMaps;
 
   /// Live distance from the device, e.g. `1.4 km`, shown beside the area.
   final String? distanceLabel;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final visibleOffers = shop.discounts.take(3).toList(growable: false);
+    final hiddenOffers = shop.discounts.length - visibleOffers.length;
+
     return SoftCard(
       color: AppColors.cream,
       padding: const EdgeInsets.all(16),
@@ -201,7 +300,7 @@ class DirectoryShopCard extends StatelessWidget {
                       shop.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      style: theme.textTheme.titleMedium,
                     ),
                     const SizedBox(height: 2),
                     Row(
@@ -217,7 +316,7 @@ class DirectoryShopCard extends StatelessWidget {
                             shop.area,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
+                            style: theme.textTheme.bodySmall,
                           ),
                         ),
                         if (distanceLabel != null) ...[
@@ -233,13 +332,10 @@ class DirectoryShopCard extends StatelessWidget {
                             ),
                             child: Text(
                               distanceLabel!,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
-                                  ?.copyWith(
-                                    color: AppColors.caramelDeep,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: AppColors.caramelDeep,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],
@@ -253,66 +349,83 @@ class DirectoryShopCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
-            shop.description,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  height: 1.5,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (shop.isOpenNow != null) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: _OpenPill(shop: shop),
                 ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(
+                  shop.displayAddress,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: shop.categories
-                .take(2)
-                .map(
-                  (category) => Container(
+          if (visibleOffers.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final offer in visibleOffers) _DiscountPill(offer: offer),
+                if (hiddenOffers > 0)
+                  Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 9,
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.almond,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(999),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          shopCategoryIcon(category),
-                          size: 12,
-                          color: shopCategoryTint(category),
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          category.shortLabel,
-                          style:
-                              Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: AppColors.charcoal,
-                                  ),
-                        ),
-                      ],
+                    child: Text(
+                      '+$hiddenOffers more',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AppColors.caramelDeep,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                )
-                .toList(),
-          ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
-              Text(
-                shop.priceRange,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: AppColors.hazelnut,
+              if (onGoogleMaps != null)
+                OutlinedButton.icon(
+                  onPressed: onGoogleMaps,
+                  icon: const Icon(Icons.map_outlined, size: 15),
+                  label: const Text('Google Maps'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.espresso,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    side: const BorderSide(color: AppColors.crema),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    textStyle: theme.textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
-              ),
+                  ),
+                ),
               const Spacer(),
               Text(
-                shop.badges.isEmpty ? 'View spot' : shop.badges.first,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                shop.hasDiscounts
+                    ? '${shop.discounts.length} offer${shop.discounts.length == 1 ? '' : 's'}'
+                    : 'View spot',
+                style: theme.textTheme.labelSmall?.copyWith(
                       color: AppColors.mutedGray,
                     ),
               ),

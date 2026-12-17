@@ -8,7 +8,8 @@ import '../widgets/shop_cards.dart';
 import '../widgets/shop_directory_skeleton.dart';
 import '../widgets/shop_quick_sheet.dart';
 
-/// Filterable directory of Karachi coffee outlets, backed by the live API.
+/// Filterable directory of Karachi coffee outlets, backed by Google Places
+/// API (New) with active bank card discounts joined onto each spot.
 class ShopDirectoryScreen extends StatefulWidget {
   const ShopDirectoryScreen({super.key});
 
@@ -51,7 +52,7 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'CURATED DIRECTORY',
+                        'LIVE DIRECTORY',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: AppColors.caramelDeep,
                           letterSpacing: 1.6,
@@ -98,7 +99,7 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
               textInputAction: TextInputAction.search,
               style: theme.textTheme.bodyMedium,
               decoration: InputDecoration(
-                hintText: 'Search an area, drink or vibe',
+                hintText: 'Search an area, café or drink',
                 prefixIcon: const Icon(Icons.search_rounded, size: 20),
                 suffixIcon: Obx(
                   () => controller.searchQuery.value.isEmpty
@@ -115,31 +116,40 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
           const SizedBox(height: 12),
           SizedBox(
             height: 40,
-            child:ListView.separated(
+            child: Obx(
+              () => ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                itemCount: controller.filters.length + 1,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    return Obx(
-                      () => SelectableChip(
-                        label: controller.nearMeLabel,
-                        selected: controller.nearMeActive,
-                        onTap: controller.toggleNearMe,
-                        compact: true,
-                      ),
-                    );
-                  }
-                  final filter = controller.filters[index - 1];
-                  return SelectableChip(
-                    label: filter.label,
-                    selected: controller.activeFilterId.value == filter.id,
-                    onTap: () => controller.selectFilter(filter.id),
+                children: [
+                  SelectableChip(
+                    label: controller.nearMeLabel,
+                    selected: controller.nearMeActive,
+                    onTap: controller.toggleNearMe,
                     compact: true,
-                  );
-                },
-              )
+                  ),
+                  const SizedBox(width: 8),
+                  SelectableChip(
+                    label: 'Open now',
+                    selected: controller.openNowOnly.value,
+                    onTap: controller.toggleOpenNow,
+                    leading: Icons.schedule_rounded,
+                    compact: true,
+                  ),
+                  const SizedBox(width: 8),
+                  for (final area in controller.areas) ...[
+                    SelectableChip(
+                      label: area.label,
+                      selected: area.id == 'all'
+                          ? controller.neighborhood.value.isEmpty
+                          : controller.selectedArea?.id == area.id,
+                      onTap: () => controller.selectNeighborhood(area.id),
+                      compact: true,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 10),
           Padding(
@@ -151,8 +161,10 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
                     Container(
                       width: 6,
                       height: 6,
-                      decoration: const BoxDecoration(
-                        color: AppColors.mint,
+                      decoration: BoxDecoration(
+                        color: controller.usingFallback.value
+                            ? AppColors.caramel
+                            : AppColors.mint,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -161,9 +173,9 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
                   Expanded(
                     child: Text(
                       controller.isInitialLoad
-                          ? 'Fetching the latest menus…'
+                          ? 'Fetching live spots from Google Maps…'
                           : controller.hasError
-                              ? 'Live menu unavailable · pull to retry'
+                              ? 'Live spots unavailable · pull to retry'
                               : controller.lastSyncLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -176,7 +188,7 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
                   ),
                   if (controller.hasData)
                     Text(
-                      'Tap for profile',
+                      '${controller.discountedCount} with offers',
                       style: theme.textTheme.labelSmall,
                     ),
                 ],
@@ -204,8 +216,7 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
 
     if (controller.hasError) {
       return _ErrorState(
-        message: controller.errorMessage.value ??
-            'The live coffee directory is unavailable.',
+        message: controller.errorMessage.value,
         onRetry: controller.retry,
       );
     }
@@ -213,6 +224,9 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
     final shops = controller.visibleShops;
     if (shops.isEmpty) {
       return _EmptyState(
+        hasFilters: controller.openNowOnly.value ||
+            controller.neighborhood.value.isNotEmpty ||
+            controller.searchQuery.value.isNotEmpty,
         onReset: () {
           _search.clear();
           controller.resetFilters();
@@ -233,6 +247,7 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
             shop: shop,
             distanceLabel: controller.distanceLabelFor(shop),
             onTap: () => controller.openShop(shop),
+            onGoogleMaps: () => controller.openInGoogleMaps(shop),
           ),
         );
       },
@@ -271,7 +286,7 @@ class _ErrorState extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Text(
-          'Menu is offline',
+          'Spots are offline',
           textAlign: TextAlign.center,
           style: theme.textTheme.titleMedium,
         ),
@@ -295,8 +310,9 @@ class _ErrorState extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onReset});
+  const _EmptyState({required this.hasFilters, required this.onReset});
 
+  final bool hasFilters;
   final VoidCallback onReset;
 
   @override
@@ -330,18 +346,23 @@ class _EmptyState extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          'Try another area, clear the search, or loosen the filter.',
+          hasFilters
+              ? 'Try another area, clear the search, or turn off the Open now '
+                  'filter.'
+              : 'Pull down to refresh live spots from Google Maps.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall,
         ),
-        const SizedBox(height: 16),
-        Center(
-          child: OutlinedButton.icon(
-            onPressed: onReset,
-            icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: const Text('Reset filters'),
+        if (hasFilters) ...[
+          const SizedBox(height: 16),
+          Center(
+            child: OutlinedButton.icon(
+              onPressed: onReset,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Reset filters'),
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

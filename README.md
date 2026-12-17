@@ -21,7 +21,7 @@ through the whole gradient.
 | **Home** | Time-aware greeting, hero CTA, three quick actions, horizontally scrolling "Spotlight in Karachi" rail, daily pour card, bean teaser. |
 | **Beans** | Arabica vs Robusta toggle with origin, roast, aroma, taste meters and a fun fact, plus an expandable milk-to-espresso ratio breakdown (Espresso → Cortado → Cappuccino → Latte) and a caffeine comparison. |
 | **Order** | Five chip groups (size/temperature, base, milk, sweetness, flavour) driving a pinned live order-phrase banner with a one-tap copy button, caffeine and calorie estimates. |
-| **Spots** | Search plus filters (Specialty, Workspace, Late Night, Budget). Cards open a full profile; long-press opens a quick bottom sheet. |
+| **Spots** | Live Karachi coffee spots from Google Places API (New): search, **Open now** toggle, neighbourhood chips (DHA, Clifton, North Nazimabad, Bahadurabad, Tipu Sultan, Gulshan) and Near me. Each card shows live open/closed status, rating, address, a **Google Maps** button and matched active bank card discounts. Tap for a full profile; long-press for a quick sheet. |
 | **Brew Lab** | The interactive Coffee Color Lab: step coffee (0–4 tbsp), sugar (0–4 tsp) and milk (0–200 ml) and watch an animated glass fill, blend colour and crema, name the drink and describe the taste. One tap resets the cup. |
 
 The quiz lives on its own route: two questions (taste preference × energy goal) resolve
@@ -64,7 +64,8 @@ lib/
 │                             # CoffeeShopModel, BrewOption, QuizStep, MilkRatio
 ├── data/                     # Static content: beans, quiz, order options,
 │                             # drink catalog + matrix, filter taxonomy
-├── services/                 # CoffeeApiService (HTTP + JSON parsing)
+├── services/                 # PlacesCoffeeService, DiscountsService,
+│                             # CoffeeApiService, MapsService, LocationService
 ├── controllers/              # SplashController, CoffeeLabController,
 │                             # QuizController, OrderBuilderController,
 │                             # ShopDirectoryController, HomeController,
@@ -81,27 +82,68 @@ controllers own the `Rx` state, and `data/` stays immutable `const` content.
 
 ### Live directory data
 
-`ShopDirectoryController` no longer reads a hardcoded shop list. On `onInit` it
-calls `CoffeeApiService.fetchShops()`, which GETs a JSON directory (by default
-`data/coffee_spots.json` in this repository) and parses each entry with
-`CoffeeShopModel.fromJson`.
+`ShopDirectoryController` pulls live Karachi coffee spots from **Google Places
+API (New)** Text Search and joins them with active bank card discounts.
+
+- **Places:** `PlacesCoffeeService` sends `POST` to
+  `https://places.googleapis.com/v1/places:searchText` with `X-Goog-Api-Key` and
+  the strict field mask
+  `places.id,places.displayName,places.formattedAddress,places.currentOpeningHours,places.rating,places.googleMapsUri,places.location`
+  (no spaces). The default `textQuery` is `specialty coffee Karachi`; a
+  neighbourhood chip turns it into `specialty coffee <area> Karachi`.
+  `CoffeeShopModel.fromPlaceJson` maps the reply, and `places.id` becomes
+  `googlePlaceId`, the join key for discounts.
+- **Discounts:** `DiscountsService` reads `assets/data/active_discounts.json`
+  from raw GitHub first, then from the bundled asset, and keeps only offers
+  active today. Offers are matched to shops by `matched_place_id` == `places.id`
+  first, then by normalized café name.
+- **Offline fallback:** when Places fails or no API key is compiled in, the
+  controller shows the bundled `assets/data/fallback_cafes.json` list (still
+  joined with discounts) and labels the status line "Saved spots".
+
+Supply the Google key at build or run time:
+
+```bash
+flutter run --dart-define=GOOGLE_PLACES_API_KEY=your-key
+flutter build web --release --dart-define=GOOGLE_PLACES_API_KEY=your-key
+```
+
+Enable **Places API (New)** in Google Cloud for that key and restrict it to
+this app. Optional overrides: `--dart-define=DISCOUNTS_URL=...` for the discounts
+feed and `--dart-define=COFFEE_MENU_URL=...` for the older
+`CoffeeApiService` menu payload.
 
 The directory screen renders three states inside one `Obx`: pulsing skeleton
 cards while loading, an error card with a **Retry** button, and the populated
-list. `RefreshIndicator` calls `refresh()`, which keeps the visible list on a
-failed refresh and reports the problem in a snackbar. PKR ranges are derived
-from each shop's `menu` prices, and the detail screen lists those items, so
-editing the payload changes both the card badge and the menu section.
+list. `RefreshIndicator` calls `refreshDirectory()`, keeping the visible list on
+a failed refresh and reporting the problem in a snackbar.
 
-Point the app at another endpoint with:
+### Active bank discount feed
+
+`scripts/scrape_bank_discounts.py` collects Karachi café card offers from
+cardwise.pk place pages and the oraan.com Karachi café list, parses
+`bank`, `card_tier`, `discount_text`, `cafe_name`, `start_date`, `end_date` and
+`valid_until`, and keeps **only** offers that are active on the run date. Offers
+with no verifiable date are dropped. It uses a browser `User-Agent`, request
+timeouts, a `try/except` per source and per place page, and deduplicates by
+`(bank, cafe_name, discount_text, valid_until)`.
 
 ```bash
-flutter run --dart-define=COFFEE_MENU_URL=https://your.api/coffee_spots.json
+pip install -r scripts/requirements.txt
+python scripts/scrape_bank_discounts.py             # writes assets/data/active_discounts.json
+python scripts/scrape_bank_discounts.py --dry-run   # print the feed only
+python scripts/scrape_bank_discounts.py --today 2026-12-17 --max-places 10
 ```
 
-Payload shape: `{"updatedAt": "...", "shops": [{ ..., "menu": [{"name": "Flat White", "price": 750, "note": "..."}]}]}`.
-A bare JSON array of shops is also accepted; `updatedAt` only powers the
-"live prices" status line.
+If the script runs on a schedule (for example a daily GitHub Actions cron),
+commit the refreshed `assets/data/active_discounts.json`; the app also reads the
+raw GitHub copy at launch, so a push reaches installed apps without a rebuild.
+To fill `matched_place_id` for every café, export `GOOGLE_PLACES_API_KEY` before
+running the script: it resolves each name through Places, caches results in
+`scripts/place_id_cache.json`, and rewrites `matched_place_id` in the feed.
+
+Feed shape:
+`{"generated_at": "...", "checked_on": "YYYY-MM-DD", "count": N, "sources": {...}, "discounts": [{"bank": "Meezan Bank", "card_tier": "...", "discount_text": "50% off", "cafe_name": "Esquires Coffee Pakistan", "matched_place_id": null, "start_date": null, "end_date": "2026-12-31", "valid_until": "2026-12-31", ...}]}`.
 
 ### Order phrase composition
 
@@ -160,6 +202,7 @@ flutter test
 `flutter analyze` is clean. The tests cover the exact counter phrase, black-coffee
 naming, cold-brew temperature locking, size-scaled caffeine, reset behaviour, the
 quiz state machine including result navigation, JSON parsing and PKR derivation,
-HTTP error handling, the directory controller's loading/error/filter state, and the
-Brew Lab colour engine (espresso → macchiato → latte → milky beige, sugar crema and
-drink naming).
+HTTP error handling, Places request headers and field mask, discount date
+filtering and joining, fallback handling, the directory controller's
+loading/error/filter state, and the Brew Lab colour engine (espresso → macchiato →
+latte → milky beige, sugar crema and drink naming).

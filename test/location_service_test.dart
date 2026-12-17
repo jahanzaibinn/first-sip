@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karachi_coffee_compass/controllers/shop_directory_controller.dart';
 import 'package:karachi_coffee_compass/models/coffee_shop_model.dart';
-import 'package:karachi_coffee_compass/services/coffee_api_service.dart';
+import 'package:karachi_coffee_compass/services/discounts_service.dart';
 import 'package:karachi_coffee_compass/services/location_service.dart';
 import 'package:karachi_coffee_compass/services/maps_service.dart';
+import 'package:karachi_coffee_compass/services/places_coffee_service.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -34,9 +35,16 @@ class _FakeLocationService extends LocationService {
 }
 
 ShopDirectoryController _controller() => ShopDirectoryController(
-      service: CoffeeApiService(
-        client: MockClient((_) async => http.Response('{}', 200)),
-        endpoint: 'https://example.test/spots.json',
+      placesService: PlacesCoffeeService(
+        client: MockClient((_) async => http.Response('{"places": []}', 200)),
+        apiKey: 'test-key',
+      ),
+      discountsService: DiscountsService(
+        client: MockClient(
+          (_) async => http.Response('{"discounts": []}', 200),
+        ),
+        remoteUrl: 'https://example.test/active_discounts.json',
+        assetLoader: (_) async => '{"discounts": []}',
       ),
       locationService: const _FakeLocationService(
         LocationResult.success(GeoPoint(24.8130, 67.0300)),
@@ -115,9 +123,17 @@ void main() {
     test('surfaces a readable message when location is refused', () async {
       final messages = <String>[];
       final controller = ShopDirectoryController(
-        service: CoffeeApiService(
-          client: MockClient((_) async => http.Response('{}', 200)),
-          endpoint: 'https://example.test/spots.json',
+        placesService: PlacesCoffeeService(
+          client:
+              MockClient((_) async => http.Response('{"places": []}', 200)),
+          apiKey: 'test-key',
+        ),
+        discountsService: DiscountsService(
+          client: MockClient(
+            (_) async => http.Response('{"discounts": []}', 200),
+          ),
+          remoteUrl: 'https://example.test/active_discounts.json',
+          assetLoader: (_) async => '{"discounts": []}',
         ),
         locationService: const _FakeLocationService(
           LocationResult.failure(LocationFailure.permissionDenied),

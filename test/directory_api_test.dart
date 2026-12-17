@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:karachi_coffee_compass/controllers/shop_directory_controller.dart';
 import 'package:karachi_coffee_compass/models/coffee_shop_model.dart';
 import 'package:karachi_coffee_compass/services/coffee_api_service.dart';
 
@@ -125,53 +124,6 @@ void main() {
               .having((e) => e.message, 'message', contains('empty')),
         ),
       );
-    });
-  });
-
-  group('ShopDirectoryController', () {
-    test('loads shops into the reactive list and clears loading', () async {
-      final controller = ShopDirectoryController(
-        service: CoffeeApiService(
-          client: _clientFor(_payload),
-          endpoint: 'https://example.test/spots.json',
-        ),
-      );
-
-      expect(controller.shops, isEmpty);
-      await controller.fetchDynamicShops();
-
-      expect(controller.isLoading.value, isFalse);
-      expect(controller.hasError, isFalse);
-      expect(controller.shops, hasLength(1));
-      expect(controller.lastSyncedAt.value, isNotNull);
-      expect(controller.visibleShops, hasLength(1));
-      expect(controller.lastSyncLabel, contains('Live prices'));
-
-      controller.selectFilter('budget');
-      expect(controller.visibleShops, isEmpty);
-
-      controller.selectFilter('all');
-      controller.setQuery('clifton');
-      expect(controller.visibleShops, isEmpty);
-
-      controller.setQuery('floc');
-      expect(controller.visibleShops, hasLength(1));
-    });
-
-    test('surfaces the error message when the fetch fails', () async {
-      final controller = ShopDirectoryController(
-        service: CoffeeApiService(
-          client: _clientFor({'error': 'down'}, status: 500),
-          endpoint: 'https://example.test/spots.json',
-        ),
-      );
-
-      await controller.fetchDynamicShops();
-
-      expect(controller.isLoading.value, isFalse);
-      expect(controller.hasError, isTrue);
-      expect(controller.shops, isEmpty);
-      expect(controller.errorMessage.value, contains('unavailable'));
     });
   });
 

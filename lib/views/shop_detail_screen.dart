@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../controllers/navigation_controller.dart';
 import '../controllers/shop_directory_controller.dart';
+import '../models/bank_discount_model.dart';
 import '../models/coffee_shop_model.dart';
 import '../routes/app_routes.dart';
 import '../theme/app_colors.dart';
@@ -48,67 +49,99 @@ class ShopDetailScreen extends StatelessWidget {
                       _InfoRow(
                         icon: Icons.schedule_rounded,
                         label: 'Hours',
-                        value: shop.openingHours,
+                        value: shop.openingHours.trim().isEmpty
+                            ? shop.openNowLabel
+                            : shop.openingHours,
                       ),
-                      const _InfoDivider(),
-                      _InfoRow(
-                        icon: Icons.payments_outlined,
-                        label: 'Price',
-                        value: shop.priceRange,
-                      ),
-                      const _InfoDivider(),
-                      _InfoRow(
-                        icon: Icons.auto_awesome_rounded,
-                        label: 'Vibe',
-                        value: shop.vibeTag,
-                      ),
+                      if (shop.menu.isNotEmpty) ...[
+                        const _InfoDivider(),
+                        _InfoRow(
+                          icon: Icons.payments_outlined,
+                          label: 'Price',
+                          value: shop.priceRange,
+                        ),
+                      ],
+                      if (shop.vibeTag.trim().isNotEmpty) ...[
+                        const _InfoDivider(),
+                        _InfoRow(
+                          icon: Icons.auto_awesome_rounded,
+                          label: 'Vibe',
+                          value: shop.vibeTag,
+                        ),
+                      ],
                       const _InfoDivider(),
                       _InfoRow(
                         icon: Icons.place_outlined,
                         label: 'Area',
-                        value: shop.addressHint,
+                        value: shop.displayAddress,
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
-                Text('Signature drinks', style: theme.textTheme.headlineSmall),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final drink in shop.signatureDrinks)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.almond,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: AppColors.crema),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.local_cafe_rounded,
-                              size: 13,
-                              color: AppColors.caramelDeep,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              drink,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: AppColors.charcoal,
+                if (shop.discounts.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Text('Card discounts',
+                      style: theme.textTheme.headlineSmall),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Active bank offers checked for today',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 10),
+                  SoftCard(
+                    color: AppColors.cream,
+                    showShadow: false,
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < shop.discounts.length; i++) ...[
+                          if (i > 0) const _InfoDivider(),
+                          _DiscountRow(offer: shop.discounts[i]),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                if (shop.signatureDrinks.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Text('Signature drinks',
+                      style: theme.textTheme.headlineSmall),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final drink in shop.signatureDrinks)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.almond,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppColors.crema),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.local_cafe_rounded,
+                                size: 13,
+                                color: AppColors.caramelDeep,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 5),
+                              Text(
+                                drink,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: AppColors.charcoal,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 if (shop.menu.isNotEmpty) ...[
                   const SizedBox(height: 20),
                   Text('Live menu', style: theme.textTheme.headlineSmall),
@@ -162,50 +195,52 @@ class ShopDetailScreen extends StatelessWidget {
                     ),
                   ),
                 ],
-                const SizedBox(height: 20),
-                Text('Order like a regular',
-                    style: theme.textTheme.headlineSmall),
-                const SizedBox(height: 10),
-                for (var i = 0; i < shop.mustTry.length; i++) ...[
-                  Row(
-                    children: [
-                      Container(
-                        width: 26,
-                        height: 26,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          color: AppColors.espresso,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          '${i + 1}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: AppColors.caramel,
-                            fontSize: 10,
+                if (shop.mustTry.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Text('Order like a regular',
+                      style: theme.textTheme.headlineSmall),
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < shop.mustTry.length; i++) ...[
+                    Row(
+                      children: [
+                        Container(
+                          width: 26,
+                          height: 26,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: AppColors.espresso,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            '${i + 1}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: AppColors.caramel,
+                              fontSize: 10,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          shop.mustTry[i],
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w500,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            shop.mustTry[i],
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  if (i != shop.mustTry.length - 1) const SizedBox(height: 10),
+                      ],
+                    ),
+                    if (i != shop.mustTry.length - 1) const SizedBox(height: 10),
+                  ],
                 ],
                 const SizedBox(height: 24),
                 Row(
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: () => directory.openDirections(shop),
-                        icon: const Icon(Icons.directions_rounded, size: 17),
-                        label: const Text('Directions'),
+                        onPressed: () => directory.openInGoogleMaps(shop),
+                        icon: const Icon(Icons.map_rounded, size: 17),
+                        label: const Text('Google Maps'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -485,6 +520,64 @@ class _DetailHero extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DiscountRow extends StatelessWidget {
+  const _DiscountRow({required this.offer});
+
+  final BankDiscountModel offer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final details = <String>[
+      if (offer.cardTier.isNotEmpty) offer.cardTier,
+      if (offer.days.isNotEmpty) offer.days,
+      if (offer.cap.isNotEmpty) offer.cap,
+      if (offer.validUntilLabel.isNotEmpty) offer.validUntilLabel,
+    ].join(' · ');
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: AppColors.caramel.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            offer.discountText,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: AppColors.espresso,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                offer.bank,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (details.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  details,
+                  style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

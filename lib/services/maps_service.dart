@@ -38,6 +38,10 @@ class MapsService {
     return Uri.parse('https://www.google.com/maps/search/?api=1&query=$target');
   }
 
+  /// Opens any Maps link, for example the canonical `googleMapsUri` that
+  /// Google Places returns for a shop.
+  Future<bool> openUri(Uri uri) => _launch(uri);
+
   Future<bool> openDirections(CoffeeShopModel shop) =>
       _launch(directionsUri(shop));
 
