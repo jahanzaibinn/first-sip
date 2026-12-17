@@ -192,7 +192,7 @@ void main() {
     // Matched bank discounts joined by café name.
     expect(find.text('Meezan Bank · 50% off'), findsOneWidget);
     expect(find.text('HBL · 40% off'), findsOneWidget);
-    expect(find.text('Open in Google Maps'), findsNWidgets(2));
+    expect(find.text('Google Maps'), findsNWidgets(2));
 
     // Pull down to refresh.
     await tester.fling(find.text('FLOC'), const Offset(0, 300), 1000);

@@ -255,7 +255,7 @@ class SpotlightShopCard extends StatelessWidget {
 
 /// Full-width list card used in the Karachi spot finder. Shows the area and
 /// coordinate tags, live open or closed status, rating, address, matched bank
-/// discounts and an "Open in Google Maps" button.
+/// discounts and a "Google Maps" button.
 class DirectoryShopCard extends StatelessWidget {
   const DirectoryShopCard({
     super.key,
@@ -433,7 +433,7 @@ class DirectoryShopCard extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onGoogleMaps,
                   icon: const Icon(Icons.map_outlined, size: 15),
-                  label: const Text('Open in Google Maps'),
+                  label: const Text('Google Maps'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.espresso,
                     minimumSize: const Size(0, 36),
