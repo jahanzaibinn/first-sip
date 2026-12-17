@@ -141,6 +141,12 @@ class CoffeeShopModel {
   bool get hasGoogleMapsUri =>
       googleMapsUri != null && googleMapsUri!.trim().isNotEmpty;
 
+  /// Compact coordinate tag for cards, e.g. `24.8188, 67.0395`.
+  String? get coordinatesLabel {
+    if (!hasCoordinates) return null;
+    return '${latitude!.toStringAsFixed(4)}, ${longitude!.toStringAsFixed(4)}';
+  }
+
   /// `Open now`, `Closed now`, or `Hours not listed` when unknown.
   String get openNowLabel => switch (isOpenNow) {
         true => 'Open now',
@@ -312,8 +318,76 @@ class CoffeeShopModel {
     );
   }
 
+  /// Parses one GeoJSON feature from a Geoapify Places API v2 reply.
+  ///
+  /// Unnamed entries keep an empty [name]; the provider skips them. When the
+  /// feature has coordinates a key-free Google Maps search link is built from
+  /// them.
+  factory CoffeeShopModel.fromGeoapify(Map<String, dynamic> feature) {
+    final rawProps = feature['properties'];
+    final props = rawProps is Map
+        ? Map<String, dynamic>.from(rawProps)
+        : const <String, dynamic>{};
+
+    final id = _string(props['place_id']);
+    final name = _string(props['name']);
+    var address = _string(props['formatted']);
+    if (address.isEmpty) address = _string(props['address_line2']);
+
+    double? latitude = _nullableDouble(props['lat']);
+    double? longitude = _nullableDouble(props['lon']);
+    if (latitude == null || longitude == null) {
+      final geometry = feature['geometry'];
+      if (geometry is Map) {
+        final coordinates = geometry['coordinates'];
+        if (coordinates is List && coordinates.length >= 2) {
+          longitude ??= _nullableDouble(coordinates[0]);
+          latitude ??= _nullableDouble(coordinates[1]);
+        }
+      }
+    }
+
+    final area = _areaFromAddress(address);
+    final mapsUri = latitude != null && longitude != null
+        ? 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude'
+        : null;
+
+    return CoffeeShopModel(
+      id: id.isEmpty ? _slug(name) : id,
+      name: name,
+      area: area,
+      tagline:
+          area.isEmpty ? 'Specialty coffee · Karachi' : 'Specialty coffee · $area',
+      description:
+          'Live listing from Geoapify. Check the address, coordinates and '
+          'card discounts before you head out.',
+      vibeTag: 'Geoapify listing',
+      openingHours: '',
+      rating: _double(props['rating']),
+      categories: const [ShopCategory.specialtyCoffee],
+      signatureDrinks: const [],
+      mustTry: const [],
+      addressHint: address,
+      badges: const [],
+      latitude: latitude,
+      longitude: longitude,
+      googleMapsUri: mapsUri,
+      isOpenNow: null,
+    );
+  }
+
   /// Parses one place from a Google Places API (New) `places:searchText` reply.
+  factory CoffeeShopModel.fromGooglePlaces(Map<String, dynamic> json) {
+    return CoffeeShopModel._fromPlaceJson(json);
+  }
+
+  /// Old name for [CoffeeShopModel.fromGooglePlaces], kept for callers and
+  /// tests that predate the Geoapify provider.
   factory CoffeeShopModel.fromPlaceJson(Map<String, dynamic> json) {
+    return CoffeeShopModel._fromPlaceJson(json);
+  }
+
+  static CoffeeShopModel _fromPlaceJson(Map<String, dynamic> json) {
     final id = _string(json['id']);
     final name = _string(_displayName(json['displayName']));
     final address = _string(json['formattedAddress']);
@@ -348,9 +422,9 @@ class CoffeeShopModel {
       tagline:
           area.isEmpty ? 'Specialty coffee · Karachi' : 'Specialty coffee · $area',
       description:
-          'Live listing from Google Maps. Check today\'s hours, rating and '
+          'Live listing from Google Places. Check today\'s hours, rating and '
           'card discounts before you head out.',
-      vibeTag: 'Google Maps listing',
+      vibeTag: 'Google Places listing',
       openingHours: openingHours.join('\n'),
       rating: _double(json['rating']),
       categories: const [ShopCategory.specialtyCoffee],

@@ -4,7 +4,6 @@ import 'package:karachi_coffee_compass/models/coffee_shop_model.dart';
 import 'package:karachi_coffee_compass/services/discounts_service.dart';
 import 'package:karachi_coffee_compass/services/location_service.dart';
 import 'package:karachi_coffee_compass/services/maps_service.dart';
-import 'package:karachi_coffee_compass/services/places_coffee_service.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -35,10 +34,6 @@ class _FakeLocationService extends LocationService {
 }
 
 ShopDirectoryController _controller() => ShopDirectoryController(
-      placesService: PlacesCoffeeService(
-        client: MockClient((_) async => http.Response('{"places": []}', 200)),
-        apiKey: 'test-key',
-      ),
       discountsService: DiscountsService(
         client: MockClient(
           (_) async => http.Response('{"discounts": []}', 200),
@@ -123,11 +118,6 @@ void main() {
     test('surfaces a readable message when location is refused', () async {
       final messages = <String>[];
       final controller = ShopDirectoryController(
-        placesService: PlacesCoffeeService(
-          client:
-              MockClient((_) async => http.Response('{"places": []}', 200)),
-          apiKey: 'test-key',
-        ),
         discountsService: DiscountsService(
           client: MockClient(
             (_) async => http.Response('{"discounts": []}', 200),

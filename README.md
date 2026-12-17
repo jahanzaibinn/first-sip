@@ -21,7 +21,7 @@ through the whole gradient.
 | **Home** | Time-aware greeting, hero CTA, three quick actions, horizontally scrolling "Spotlight in Karachi" rail, daily pour card, bean teaser. |
 | **Beans** | Arabica vs Robusta toggle with origin, roast, aroma, taste meters and a fun fact, plus an expandable milk-to-espresso ratio breakdown (Espresso → Cortado → Cappuccino → Latte) and a caffeine comparison. |
 | **Order** | Five chip groups (size/temperature, base, milk, sweetness, flavour) driving a pinned live order-phrase banner with a one-tap copy button, caffeine and calorie estimates. |
-| **Spots** | Live Karachi coffee spots from Google Places API (New): search, **Open now** toggle, neighbourhood chips (DHA, Clifton, North Nazimabad, Bahadurabad, Tipu Sultan, Gulshan) and Near me. Each card shows live open/closed status, rating, address, a **Google Maps** button and matched active bank card discounts. Tap for a full profile; long-press for a quick sheet. |
+| **Spots** | Live Karachi coffee spots from Geoapify Places API v2 (Google Places API (New) as fallback, bundled list as offline cache): search, **Open now** toggle, neighbourhood chips (DHA, Clifton, North Nazimabad, Bahadurabad, Tipu Sultan, Gulshan) and Near me. Each card shows the area and coordinate tags, live open/closed status, rating, address, an **Open in Google Maps** button, matched active bank card discounts and a small source badge (Geoapify / Google Fallback / Offline Cache). Tap for a full profile; long-press for a quick sheet. |
 | **Brew Lab** | The interactive Coffee Color Lab: step coffee (0–4 tbsp), sugar (0–4 tsp) and milk (0–200 ml) and watch an animated glass fill, blend colour and crema, name the drink and describe the taste. One tap resets the cup. |
 
 The quiz lives on its own route: two questions (taste preference × energy goal) resolve
@@ -64,8 +64,9 @@ lib/
 │                             # CoffeeShopModel, BrewOption, QuizStep, MilkRatio
 ├── data/                     # Static content: beans, quiz, order options,
 │                             # drink catalog + matrix, filter taxonomy
-├── services/                 # PlacesCoffeeService, DiscountsService,
-│                             # CoffeeApiService, MapsService, LocationService
+├── services/                 # GeoapifyCoffeeService, GooglePlacesCoffeeService,
+│                             # DiscountsService, CoffeeApiService, MapsService,
+│                             # LocationService
 ├── controllers/              # SplashController, CoffeeLabController,
 │                             # QuizController, OrderBuilderController,
 │                             # ShopDirectoryController, HomeController,
@@ -82,34 +83,57 @@ controllers own the `Rx` state, and `data/` stays immutable `const` content.
 
 ### Live directory data
 
-`ShopDirectoryController` pulls live Karachi coffee spots from **Google Places
-API (New)** Text Search and joins them with active bank card discounts.
+`ShopDirectoryController` pulls live Karachi coffee spots from **Geoapify
+Places API v2** first, keeps **Google Places API (New)** as a fallback, and
+joins the list with active bank card discounts. Both providers implement the
+`CoffeePlacesProvider` interface in `lib/services/places_coffee_service.dart`.
 
-- **Places:** `PlacesCoffeeService` sends `POST` to
+- **Provider switch:** `PlacesConfig.useGeoapifyPrimary = true` (default).
+  `PlacesConfig.geoapifyApiKey` and `PlacesConfig.googlePlacesApiKey` are
+  compile-time constants read from `--dart-define=GEOAPIFY_API_KEY` and
+  `--dart-define=GOOGLE_PLACES_API_KEY`. The Geoapify sample placeholder
+  `YOUR_GEOAPIFY_API_KEY` counts as "no key".
+- **Geoapify (primary):** `GeoapifyCoffeeService` sends `GET` to
+  `https://api.geoapify.com/v2/places` with `categories=catering.cafe`,
+  `filter=rect:66.90,24.75,67.25,25.05` (Karachi bounding box),
+  `limit=50` and `apiKey`. A neighbourhood chip adds
+  `bias=proximity:<lon>,<lat>`; callers can pass a centre and `radiusMeters` to
+  use `filter=circle:<lon>,<lat>,<m>` instead.
+  `CoffeeShopModel.fromGeoapify` maps each GeoJSON feature: `properties.place_id`
+  → `id`, `properties.name` → `name` (unnamed entries are skipped),
+  `properties.formatted` (or `address_line2`) → address, `lat`/`lon` →
+  coordinates, and a key-free callback link
+  `https://www.google.com/maps/search/?api=1&query=<lat>,<lon>` →
+  `googleMapsUri`.
+- **Fallback chain:** when Geoapify fails (timeout, non-200, quota error or an
+  empty result) the controller tries `GooglePlacesCoffeeService` (only if a
+  Google key is set). That preserved provider sends `POST` to
   `https://places.googleapis.com/v1/places:searchText` with `X-Goog-Api-Key` and
   the strict field mask
   `places.id,places.displayName,places.formattedAddress,places.currentOpeningHours,places.rating,places.googleMapsUri,places.location`
-  (no spaces). The default `textQuery` is `specialty coffee Karachi`; a
-  neighbourhood chip turns it into `specialty coffee <area> Karachi`.
-  `CoffeeShopModel.fromPlaceJson` maps the reply, and `places.id` becomes
-  `googlePlaceId`, the join key for discounts.
+  (no spaces). `CoffeeShopModel.fromGooglePlaces` maps the reply, and
+  `places.id` becomes `googlePlaceId`, the join key for discounts. If both
+  live providers fail or the device is offline, the controller shows the
+  bundled `assets/data/fallback_cafes.json` list.
+- **Active source:** `activeSource` is `Geoapify`, `Google Fallback` or
+  `Offline Cache`. The screen shows it in a small badge and the status line.
 - **Discounts:** `DiscountsService` reads `assets/data/active_discounts.json`
   from raw GitHub first, then from the bundled asset, and keeps only offers
   active today. Offers are matched to shops by `matched_place_id` == `places.id`
-  first, then by normalized café name.
-- **Offline fallback:** when Places fails or no API key is compiled in, the
-  controller shows the bundled `assets/data/fallback_cafes.json` list (still
-  joined with discounts) and labels the status line "Saved spots".
+  first, then by normalized café name (Geoapify spots join by name).
 
-Supply the Google key at build or run time:
+Supply one or both keys at build or run time:
 
 ```bash
-flutter run --dart-define=GOOGLE_PLACES_API_KEY=your-key
-flutter build web --release --dart-define=GOOGLE_PLACES_API_KEY=your-key
+flutter run --dart-define=GEOAPIFY_API_KEY=your-geoapify-key
+flutter run --dart-define=GEOAPIFY_API_KEY=your-geoapify-key --dart-define=GOOGLE_PLACES_API_KEY=your-google-key
+flutter build web --release --dart-define=GEOAPIFY_API_KEY=your-geoapify-key
 ```
 
-Enable **Places API (New)** in Google Cloud for that key and restrict it to
-this app. Optional overrides: `--dart-define=DISCOUNTS_URL=...` for the discounts
+Get the Geoapify key from your Geoapify account and enable **Places API v2**
+(the free plan includes daily credits). The Google key needs **Places API
+(New)** enabled in Google Cloud. Restrict client keys to the app or web
+origins. Optional overrides: `--dart-define=DISCOUNTS_URL=...` for the discounts
 feed and `--dart-define=COFFEE_MENU_URL=...` for the older
 `CoffeeApiService` menu payload.
 

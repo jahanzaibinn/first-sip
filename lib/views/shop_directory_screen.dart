@@ -8,8 +8,9 @@ import '../widgets/shop_cards.dart';
 import '../widgets/shop_directory_skeleton.dart';
 import '../widgets/shop_quick_sheet.dart';
 
-/// Filterable directory of Karachi coffee outlets, backed by Google Places
-/// API (New) with active bank card discounts joined onto each spot.
+/// Filterable directory of Karachi coffee outlets, backed by Geoapify Places
+/// API v2 with Google Places (New) as a fallback, plus active bank card
+/// discounts joined onto each spot.
 class ShopDirectoryScreen extends StatefulWidget {
   const ShopDirectoryScreen({super.key});
 
@@ -173,7 +174,7 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
                   Expanded(
                     child: Text(
                       controller.isInitialLoad
-                          ? 'Fetching live spots from Google Maps…'
+                          ? 'Fetching live coffee spots…'
                           : controller.hasError
                               ? 'Live spots unavailable · pull to retry'
                               : controller.lastSyncLabel,
@@ -186,11 +187,48 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
                       ),
                     ),
                   ),
-                  if (controller.hasData)
+                  if (!controller.isInitialLoad &&
+                      controller.activeSource.value.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.almond,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: AppColors.crema),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            controller.usingFallback.value
+                                ? Icons.offline_pin_outlined
+                                : Icons.cloud_done_outlined,
+                            size: 11,
+                            color: AppColors.caramelDeep,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            controller.activeSource.value,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: AppColors.caramelDeep,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (controller.hasData) ...[
+                    const SizedBox(width: 8),
                     Text(
                       '${controller.discountedCount} with offers',
                       style: theme.textTheme.labelSmall,
                     ),
+                  ],
                 ],
               ),
             ),
@@ -349,7 +387,7 @@ class _EmptyState extends StatelessWidget {
           hasFilters
               ? 'Try another area, clear the search, or turn off the Open now '
                   'filter.'
-              : 'Pull down to refresh live spots from Google Maps.',
+              : 'Pull down to refresh live spots.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall,
         ),

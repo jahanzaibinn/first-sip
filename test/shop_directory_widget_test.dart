@@ -12,6 +12,40 @@ import 'package:karachi_coffee_compass/services/places_coffee_service.dart';
 import 'package:karachi_coffee_compass/views/shop_detail_screen.dart';
 import 'package:karachi_coffee_compass/views/shop_directory_screen.dart';
 
+const _geoapify = {
+  'type': 'FeatureCollection',
+  'features': [
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_floc_1',
+        'name': 'FLOC',
+        'formatted': 'Khayaban-e-Ittehad, DHA Phase 5, Karachi',
+        'lat': 24.818757,
+        'lon': 67.039538,
+      },
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [67.039538, 24.818757],
+      },
+    },
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_esquires_1',
+        'name': 'Esquires Coffee',
+        'formatted': 'Clifton Block 4, Karachi',
+        'lat': 24.81345,
+        'lon': 67.02986,
+      },
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [67.02986, 24.81345],
+      },
+    },
+  ],
+};
+
 const _places = {
   'places': [
     {
@@ -65,32 +99,75 @@ const _feed = {
   ],
 };
 
-void main() {
-  testWidgets('directory shows Places spots, discounts and filters',
-      (tester) async {
-    tester.view.physicalSize = const Size(420, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+const _fallbackCafes = {
+  'shops': [
+    {
+      'id': 'floc',
+      'name': 'FLOC',
+      'area': 'DHA Phase 5',
+      'addressHint': 'Khayaban-e-Ittehad, DHA Phase 5',
+      'lat': 24.818757,
+      'lng': 67.039538,
+    },
+    {
+      'id': 'drop',
+      'name': 'Drop Coffee',
+      'area': 'Clifton',
+      'addressHint': 'Off Main Clifton Road',
+      'lat': 24.8102,
+      'lng': 67.032,
+    },
+  ],
+};
 
-    final controller = ShopDirectoryController(
-      placesService: PlacesCoffeeService(
-        client: MockClient(
-          (_) async => http.Response(jsonEncode(_places), 200, headers: const {'content-type': 'application/json; charset=utf-8'}),
-        ),
-        apiKey: 'test-key',
+http.Response _json(Object body, [int status = 200]) => http.Response(
+      jsonEncode(body),
+      status,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
+
+ShopDirectoryController _controller({
+  required http.Client geoapifyClient,
+  required http.Client googleClient,
+  bool useGeoapifyPrimary = true,
+}) =>
+    ShopDirectoryController(
+      geoapifyService: GeoapifyCoffeeService(
+        client: geoapifyClient,
+        apiKey: 'test-geo-key',
       ),
+      googleService: GooglePlacesCoffeeService(
+        client: googleClient,
+        apiKey: 'test-google-key',
+      ),
+      useGeoapifyPrimary: useGeoapifyPrimary,
       discountsService: DiscountsService(
-        client: MockClient(
-          (_) async => http.Response(jsonEncode(_feed), 200, headers: const {'content-type': 'application/json; charset=utf-8'}),
-        ),
+        client: MockClient((_) async => _json(_feed)),
         remoteUrl: 'https://example.test/discounts.json',
         assetLoader: (_) async => '{"discounts": []}',
       ),
-      assetLoader: (_) async => '{"shops": []}',
+      assetLoader: (_) async => jsonEncode(_fallbackCafes),
       mapsService: MapsService(launch: (_) async => true),
       notify: (_, __) {},
       clock: () => DateTime(2026, 12, 17),
+    );
+
+void _sizePhone(WidgetTester tester) {
+  tester.view.physicalSize = const Size(420, 900);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(Get.reset);
+}
+
+void main() {
+  testWidgets('directory shows Geoapify spots, source badge and discounts',
+      (tester) async {
+    _sizePhone(tester);
+
+    final controller = _controller(
+      geoapifyClient: MockClient((_) async => _json(_geoapify)),
+      googleClient: MockClient((_) async => _json(_places)),
     );
     Get.put(controller);
 
@@ -106,24 +183,23 @@ void main() {
     expect(find.text('Coffee spots in Karachi'), findsOneWidget);
     expect(find.text('FLOC'), findsOneWidget);
     expect(find.text('Esquires Coffee'), findsOneWidget);
-    expect(find.text('Open now'), findsWidgets);
-    expect(find.text('Closed now'), findsOneWidget);
+    // Source badge and status line name the provider that supplied the list.
+    expect(find.text('Geoapify'), findsOneWidget);
+    expect(find.textContaining('Live from Geoapify'), findsOneWidget);
+    // Coordinate tag + area tag on the card.
+    expect(find.text('DHA Phase 5'), findsOneWidget);
+    expect(find.text('24.8188, 67.0395'), findsOneWidget);
+    // Matched bank discounts joined by café name.
     expect(find.text('Meezan Bank · 50% off'), findsOneWidget);
     expect(find.text('HBL · 40% off'), findsOneWidget);
-    expect(find.text('Google Maps'), findsNWidgets(2));
-
-    // Toggle the Open now filter.
-    await tester.tap(find.widgetWithText(InkWell, 'Open now').first);
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(tester.takeException(), isNull);
-    expect(find.text('Esquires Coffee'), findsNothing);
-    expect(find.text('FLOC'), findsOneWidget);
+    expect(find.text('Open in Google Maps'), findsNWidgets(2));
 
     // Pull down to refresh.
     await tester.fling(find.text('FLOC'), const Offset(0, 300), 1000);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(tester.takeException(), isNull);
+    expect(controller.activeSource.value, 'Geoapify');
 
     // Show the detail screen for a discounted spot.
     controller.selectedShop.value =
@@ -138,5 +214,62 @@ void main() {
     expect(find.text('HBL'), findsOneWidget);
     expect(find.textContaining('Valid until 31 Dec 2027'), findsWidgets);
     expect(find.text('Google Maps'), findsOneWidget);
+  });
+
+  testWidgets('directory shows the Google Fallback badge and open status',
+      (tester) async {
+    _sizePhone(tester);
+
+    final controller = _controller(
+      geoapifyClient: MockClient((_) async => _json({'message': 'down'}, 500)),
+      googleClient: MockClient((_) async => _json(_places)),
+    );
+    Get.put(controller);
+
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: const Scaffold(body: ShopDirectoryScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Google Fallback'), findsOneWidget);
+    expect(find.textContaining('Live from Google Fallback'), findsOneWidget);
+    expect(find.text('Open now'), findsWidgets);
+    expect(find.text('Closed now'), findsOneWidget);
+
+    // Toggle the Open now filter: only the open café stays.
+    await tester.tap(find.widgetWithText(InkWell, 'Open now').first);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Esquires Coffee'), findsNothing);
+    expect(find.text('FLOC'), findsOneWidget);
+  });
+
+  testWidgets('directory shows the Offline Cache badge when all providers fail',
+      (tester) async {
+    _sizePhone(tester);
+
+    final controller = _controller(
+      geoapifyClient: MockClient((_) async => _json({'message': 'down'}, 500)),
+      googleClient: MockClient((_) async => _json({'error': {}}, 403)),
+    );
+    Get.put(controller);
+
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: const Scaffold(body: ShopDirectoryScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Offline Cache'), findsOneWidget);
+    expect(find.textContaining('Offline Cache · saved spots'), findsOneWidget);
+    expect(find.text('FLOC'), findsOneWidget);
+    expect(find.text('Drop Coffee'), findsOneWidget);
   });
 }

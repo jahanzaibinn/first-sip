@@ -5,19 +5,67 @@ import 'package:http/http.dart' as http;
 
 import '../models/coffee_shop_model.dart';
 
-/// A Karachi neighbourhood that can narrow the Places search.
+/// Provider names shown in the app's source badge and status line.
+class PlacesSource {
+  static const String geoapify = 'Geoapify';
+  static const String googleFallback = 'Google Fallback';
+  static const String offlineCache = 'Offline Cache';
+}
+
+/// Which live provider is tried first, and the keys compiled into the app.
+///
+/// Keys are passed at build time with `--dart-define`:
+/// `--dart-define=GEOAPIFY_API_KEY=your-key`
+/// `--dart-define=GOOGLE_PLACES_API_KEY=your-key`
+class PlacesConfig {
+  PlacesConfig._();
+
+  /// `true` → Geoapify Places API v2 first, Google Places (New) as fallback.
+  /// `false` → Google Places (New) first, Geoapify as fallback.
+  static const bool useGeoapifyPrimary = true;
+
+  static const String geoapifyApiKey = String.fromEnvironment(
+    'GEOAPIFY_API_KEY',
+    defaultValue: 'YOUR_GEOAPIFY_API_KEY',
+  );
+
+  /// Preserved for the Google Places fallback / callback path. Empty means
+  /// the Google fallback is skipped.
+  static const String googlePlacesApiKey = String.fromEnvironment(
+    'GOOGLE_PLACES_API_KEY',
+  );
+
+  /// True when a key is missing or still the sample placeholder text.
+  static bool isPlaceholderKey(String key) {
+    final trimmed = key.trim();
+    if (trimmed.isEmpty) return true;
+    final upper = trimmed.toUpperCase();
+    return upper == 'YOUR_GEOAPIFY_API_KEY' ||
+        upper == 'YOUR_GOOGLE_PLACES_API_KEY';
+  }
+}
+
+/// A Karachi neighbourhood that can narrow the coffee spot search.
 class PlaceArea {
   const PlaceArea({
     required this.id,
     required this.label,
     required this.matchTerms,
+    this.latitude,
+    this.longitude,
   });
 
   final String id;
   final String label;
 
-  /// Area name sent inside the Places `textQuery`, e.g. `Clifton`.
+  /// Area name sent inside the Google Places `textQuery`, e.g. `Clifton`.
   String get queryArea => label;
+
+  /// Approximate centre, used by Geoapify to bias results toward this area.
+  final double? latitude;
+  final double? longitude;
+
+  bool get hasCenter => latitude != null && longitude != null;
 
   /// Lowercase terms matched against a shop's area and address when the list
   /// is filtered on the device (for example the offline fallback list).
@@ -28,9 +76,77 @@ class PlaceArea {
     final haystack = '${shop.area} ${shop.addressHint}'.toLowerCase();
     return matchTerms.any(haystack.contains);
   }
+
+  /// Finds the area whose `queryArea` (or id) equals [name], ignoring case.
+  static PlaceArea? byName(String? name) {
+    final key = name?.trim().toLowerCase() ?? '';
+    if (key.isEmpty) return null;
+    for (final area in PlaceArea.areas) {
+      if (area.id == 'all') continue;
+      if (area.label.toLowerCase() == key || area.id == key) return area;
+    }
+    return null;
+  }
+
+  /// Neighbourhood chips shown above the directory. `all` is the default.
+  static const List<PlaceArea> areas = [
+    PlaceArea(id: 'all', label: 'All areas', matchTerms: []),
+    PlaceArea(
+      id: 'dha',
+      label: 'DHA',
+      matchTerms: ['dha', 'defence'],
+      latitude: 24.8000,
+      longitude: 67.0650,
+    ),
+    PlaceArea(
+      id: 'clifton',
+      label: 'Clifton',
+      matchTerms: ['clifton'],
+      latitude: 24.8130,
+      longitude: 67.0300,
+    ),
+    PlaceArea(
+      id: 'north_nazimabad',
+      label: 'North Nazimabad',
+      matchTerms: ['north nazimabad'],
+      latitude: 24.9420,
+      longitude: 67.0326,
+    ),
+    PlaceArea(
+      id: 'bahadurabad',
+      label: 'Bahadurabad',
+      matchTerms: ['bahadurabad'],
+      latitude: 24.8790,
+      longitude: 67.0700,
+    ),
+    PlaceArea(
+      id: 'tipu_sultan',
+      label: 'Tipu Sultan',
+      matchTerms: ['tipu sultan'],
+      latitude: 24.8840,
+      longitude: 67.0640,
+    ),
+    PlaceArea(
+      id: 'gulshan',
+      label: 'Gulshan',
+      matchTerms: ['gulshan'],
+      latitude: 24.9200,
+      longitude: 67.0900,
+    ),
+  ];
+
+  /// Returns the matching area, or null for "All areas".
+  static PlaceArea? areaById(String id) {
+    final key = id.trim().toLowerCase();
+    if (key.isEmpty || key == 'all') return null;
+    for (final area in areas) {
+      if (area.id == key) return area;
+    }
+    return null;
+  }
 }
 
-/// A user-safe failure while talking to Google Places.
+/// A user-safe failure while talking to a places provider.
 class PlacesApiException implements Exception {
   const PlacesApiException(
     this.message, {
@@ -46,14 +162,214 @@ class PlacesApiException implements Exception {
   String toString() => 'PlacesApiException($statusCode): $message';
 }
 
-/// Fetches live Karachi coffee shops from Google Places API (New) Text Search.
+/// Shared contract for every live coffee spot provider. A provider returns an
+/// empty list when the area has no cafés; any failure throws so the
+/// controller can move on to the next provider.
+abstract class CoffeePlacesProvider {
+  /// Shown in the UI source badge, e.g. `Geoapify`.
+  String get sourceLabel;
+
+  /// False when the key is absent or still a placeholder. Callers can skip
+  /// the provider without a network round trip.
+  bool get hasApiKey;
+
+  Future<List<CoffeeShopModel>> searchCoffeeShops({
+    String? area,
+    double? latitude,
+    double? longitude,
+    double? radiusMeters,
+  });
+
+  void dispose();
+}
+
+/// Primary provider: Geoapify Places API v2 (`catering.cafe`).
+///
+/// Endpoint: `GET https://api.geoapify.com/v2/places` with `categories`,
+/// `filter`, `limit` and `apiKey`. The default filter is the Karachi
+/// bounding box; a neighbourhood chip adds `bias=proximity:<lon>,<lat>`, and
+/// an explicit centre + radius switches to `filter=circle:<lon>,<lat>,<m>`.
+class GeoapifyCoffeeService implements CoffeePlacesProvider {
+  GeoapifyCoffeeService({
+    http.Client? client,
+    String? apiKey,
+    String endpoint = placesEndpoint,
+    Duration timeout = const Duration(seconds: 14),
+  })  : _client = client ?? http.Client(),
+        _apiKey = apiKey ?? PlacesConfig.geoapifyApiKey,
+        _endpoint = endpoint,
+        _timeout = timeout;
+
+  static const String placesEndpoint = 'https://api.geoapify.com/v2/places';
+
+  static const String categories = 'catering.cafe';
+
+  /// Karachi bounding box as `lon1,lat1,lon2,lat2`.
+  static const String karachiRect = 'rect:66.90,24.75,67.25,25.05';
+
+  static const int defaultLimit = 50;
+
+  final http.Client _client;
+  final String _apiKey;
+  final String _endpoint;
+  final Duration _timeout;
+
+  @override
+  String get sourceLabel => PlacesSource.geoapify;
+
+  @override
+  bool get hasApiKey => !PlacesConfig.isPlaceholderKey(_apiKey);
+
+  String get endpoint => _endpoint;
+
+  /// Builds the request URI. A positive [radiusMeters] with a centre uses a
+  /// circle filter; otherwise the Karachi rect is used, with a proximity bias
+  /// when [area] matches a known neighbourhood.
+  Uri buildUri({
+    String? area,
+    double? latitude,
+    double? longitude,
+    double? radiusMeters,
+  }) {
+    final params = <String, String>{'categories': categories};
+
+    final hasCenter = latitude != null && longitude != null;
+    if (hasCenter && radiusMeters != null && radiusMeters > 0) {
+      params['filter'] =
+          'circle:${_coord(longitude)},${_coord(latitude)},${radiusMeters.round()}';
+    } else {
+      params['filter'] = karachiRect;
+      final center = PlaceArea.byName(area);
+      if (center != null && center.hasCenter) {
+        params['bias'] =
+            'proximity:${_coord(center.longitude!)},${_coord(center.latitude!)}';
+      }
+    }
+
+    params['limit'] = '$defaultLimit';
+    params['apiKey'] = _apiKey.trim();
+    return Uri.parse(_endpoint).replace(queryParameters: params);
+  }
+
+  static String _coord(double value) =>
+      value == value.roundToDouble() ? value.toStringAsFixed(1) : '$value';
+
+  @override
+  Future<List<CoffeeShopModel>> searchCoffeeShops({
+    String? area,
+    double? latitude,
+    double? longitude,
+    double? radiusMeters,
+  }) async {
+    if (!hasApiKey) {
+      throw const PlacesApiException(
+        'Geoapify API key is not set. Add GEOAPIFY_API_KEY with --dart-define '
+        'to load live coffee spots.',
+        missingApiKey: true,
+      );
+    }
+
+    final uri = buildUri(
+      area: area,
+      latitude: latitude,
+      longitude: longitude,
+      radiusMeters: radiusMeters,
+    );
+
+    try {
+      final response = await _client
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(_timeout);
+
+      dynamic decoded;
+      try {
+        // Decode as UTF-8 even when the server omits the charset, so names
+        // with accents or dashes (Café, –) survive.
+        decoded =
+            jsonDecode(utf8.decode(response.bodyBytes, allowMalformed: true));
+      } catch (_) {
+        decoded = null;
+      }
+
+      if (response.statusCode != 200) {
+        throw PlacesApiException(
+          _readableError(response.statusCode, decoded),
+          statusCode: response.statusCode,
+        );
+      }
+
+      if (decoded is! Map) {
+        throw const PlacesApiException(
+          'Geoapify sent a reply we could not read.',
+        );
+      }
+
+      final features = decoded['features'];
+      if (features is! List) return const [];
+
+      final shops = <CoffeeShopModel>[];
+      final seenIds = <String>{};
+      for (final entry in features) {
+        if (entry is! Map) continue;
+        final shop = CoffeeShopModel.fromGeoapify(
+          Map<String, dynamic>.from(entry),
+        );
+        if (shop.name.isEmpty) continue;
+        if (shop.id.isNotEmpty && !seenIds.add(shop.id)) continue;
+        shops.add(shop);
+      }
+      return List.unmodifiable(shops);
+    } on PlacesApiException {
+      rethrow;
+    } on TimeoutException {
+      throw const PlacesApiException(
+        'Geoapify took too long to answer. Check your connection and try '
+        'again.',
+      );
+    } catch (_) {
+      throw const PlacesApiException(
+        'Could not reach Geoapify. Check your connection.',
+      );
+    }
+  }
+
+  static String _readableError(int statusCode, dynamic decoded) {
+    String? apiMessage;
+    if (decoded is Map) {
+      final message = decoded['message'] ?? decoded['error'];
+      if (message is String && message.trim().isNotEmpty) {
+        apiMessage = message.trim();
+      } else if (message is Map && message['message'] != null) {
+        apiMessage = message['message'].toString();
+      }
+    }
+    return switch (statusCode) {
+      400 =>
+        'Geoapify rejected the search'
+            '${apiMessage == null ? '.' : ': $apiMessage'}',
+      401 || 403 =>
+        'Geoapify refused the API key. Check that the key is valid and that '
+            'Places API v2 is enabled for it.',
+      429 =>
+        'Geoapify quota or rate limit reached. Try again later or add more '
+            'credits.',
+      _ => 'Geoapify is unavailable right now (HTTP $statusCode).',
+    };
+  }
+
+  @override
+  void dispose() => _client.close();
+}
+
+/// Preserved fallback provider: Google Places API (New) Text Search.
 ///
 /// The API key is compiled in with
-/// `--dart-define=GOOGLE_PLACES_API_KEY=your-key`. When the key is empty the
-/// service throws a [PlacesApiException] with `missingApiKey: true`, so the
-/// controller can show the bundled fallback list instead.
-class PlacesCoffeeService {
-  PlacesCoffeeService({
+/// `--dart-define=GOOGLE_PLACES_API_KEY=your-key`. When the key is empty or a
+/// placeholder the service throws a [PlacesApiException] with
+/// `missingApiKey: true`, so the controller skips straight to the next
+/// provider or the bundled fallback list.
+class GooglePlacesCoffeeService implements CoffeePlacesProvider {
+  GooglePlacesCoffeeService({
     http.Client? client,
     String? apiKey,
     String endpoint = searchEndpoint,
@@ -74,42 +390,12 @@ class PlacesCoffeeService {
 
   static const String defaultQuery = 'specialty coffee Karachi';
 
-  static const String defaultApiKey = String.fromEnvironment(
-    'GOOGLE_PLACES_API_KEY',
-  );
+  static const String defaultApiKey = PlacesConfig.googlePlacesApiKey;
 
-  /// Neighbourhood chips shown above the directory. `all` is the default.
-  static const List<PlaceArea> areas = [
-    PlaceArea(id: 'all', label: 'All areas', matchTerms: []),
-    PlaceArea(id: 'dha', label: 'DHA', matchTerms: ['dha', 'defence']),
-    PlaceArea(id: 'clifton', label: 'Clifton', matchTerms: ['clifton']),
-    PlaceArea(
-      id: 'north_nazimabad',
-      label: 'North Nazimabad',
-      matchTerms: ['north nazimabad'],
-    ),
-    PlaceArea(
-      id: 'bahadurabad',
-      label: 'Bahadurabad',
-      matchTerms: ['bahadurabad'],
-    ),
-    PlaceArea(
-      id: 'tipu_sultan',
-      label: 'Tipu Sultan',
-      matchTerms: ['tipu sultan'],
-    ),
-    PlaceArea(id: 'gulshan', label: 'Gulshan', matchTerms: ['gulshan']),
-  ];
+  static const List<PlaceArea> areas = PlaceArea.areas;
 
   /// Returns the matching area, or null for "All areas".
-  static PlaceArea? areaById(String id) {
-    final key = id.trim().toLowerCase();
-    if (key.isEmpty || key == 'all') return null;
-    for (final area in areas) {
-      if (area.id == key) return area;
-    }
-    return null;
-  }
+  static PlaceArea? areaById(String id) => PlaceArea.areaById(id);
 
   /// `null`/`all` → `specialty coffee Karachi`;
   /// `Clifton` → `specialty coffee Clifton Karachi`.
@@ -127,25 +413,30 @@ class PlacesCoffeeService {
   final String _endpoint;
   final Duration _timeout;
 
+  @override
+  String get sourceLabel => PlacesSource.googleFallback;
+
   String get endpoint => _endpoint;
 
-  bool get hasApiKey => _apiKey.trim().isNotEmpty;
+  @override
+  bool get hasApiKey => !PlacesConfig.isPlaceholderKey(_apiKey);
 
+  @override
   Future<List<CoffeeShopModel>> searchCoffeeShops({
     String? area,
-    String? query,
-    int pageSize = 20,
+    double? latitude,
+    double? longitude,
+    double? radiusMeters,
   }) async {
-    final key = _apiKey.trim();
-    if (key.isEmpty) {
+    if (!hasApiKey) {
       throw const PlacesApiException(
         'Google Places API key is not set. Add GOOGLE_PLACES_API_KEY with '
-        '--dart-define to load live coffee spots.',
+        '--dart-define to use the Google fallback.',
         missingApiKey: true,
       );
     }
 
-    final textQuery = (query ?? buildQuery(area: area)).trim();
+    final textQuery = buildQuery(area: area);
 
     try {
       final response = await _client
@@ -153,14 +444,14 @@ class PlacesCoffeeService {
             Uri.parse(_endpoint),
             headers: <String, String>{
               'Content-Type': 'application/json',
-              'X-Goog-Api-Key': key,
+              'X-Goog-Api-Key': _apiKey.trim(),
               'X-Goog-FieldMask': fieldMask,
             },
             body: jsonEncode(<String, dynamic>{
               'textQuery': textQuery,
               'languageCode': 'en',
               'regionCode': 'PK',
-              'pageSize': pageSize.clamp(1, 20).toInt(),
+              'pageSize': 20,
               // Bias results to Karachi so nearby cities do not leak in.
               'locationBias': <String, dynamic>{
                 'circle': <String, dynamic>{
@@ -179,7 +470,8 @@ class PlacesCoffeeService {
       try {
         // Decode as UTF-8 even when the server omits the charset, so names
         // with accents or dashes (Café, –) survive.
-        decoded = jsonDecode(utf8.decode(response.bodyBytes, allowMalformed: true));
+        decoded =
+            jsonDecode(utf8.decode(response.bodyBytes, allowMalformed: true));
       } catch (_) {
         decoded = null;
       }
@@ -203,7 +495,7 @@ class PlacesCoffeeService {
       final shops = <CoffeeShopModel>[];
       for (final entry in rawPlaces) {
         if (entry is! Map) continue;
-        final shop = CoffeeShopModel.fromPlaceJson(
+        final shop = CoffeeShopModel.fromGooglePlaces(
           Map<String, dynamic>.from(entry),
         );
         if (shop.name.isNotEmpty) shops.add(shop);
@@ -240,5 +532,16 @@ class PlacesCoffeeService {
     };
   }
 
+  @override
   void dispose() => _client.close();
+}
+
+/// Backwards-compatible name for [GooglePlacesCoffeeService].
+class PlacesCoffeeService extends GooglePlacesCoffeeService {
+  PlacesCoffeeService({
+    super.client,
+    super.apiKey,
+    super.endpoint,
+    super.timeout,
+  });
 }

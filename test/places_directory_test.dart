@@ -40,6 +40,46 @@ const Map<String, dynamic> _placesPayload = {
   ],
 };
 
+const Map<String, dynamic> _geoapifyPayload = {
+  'type': 'FeatureCollection',
+  'features': [
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_floc_1',
+        'name': 'FLOC',
+        'formatted':
+            'Khayaban-e-Ittehad, DHA Phase 5, Karachi, Sindh, Pakistan',
+        'address_line2': 'DHA Phase 5, Karachi, Sindh, Pakistan',
+        'lat': 24.818757,
+        'lon': 67.039538,
+      },
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [67.039538, 24.818757],
+      },
+    },
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_esquires_1',
+        'name': 'Esquires Coffee',
+        'address_line2': 'Clifton Block 4, Karachi, Sindh, Pakistan',
+        'lat': 24.81345,
+        'lon': 67.02986,
+      },
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [67.02986, 24.81345],
+      },
+    },
+    {
+      'type': 'Feature',
+      'properties': {'place_id': 'geo_unnamed', 'lat': 24.8, 'lon': 67.0},
+    },
+  ],
+};
+
 const Map<String, dynamic> _fallbackCafes = {
   'shops': [
     {
@@ -129,6 +169,20 @@ MockClient _placesClient({
       );
     });
 
+MockClient _geoapifyClient({
+  List<Uri>? uris,
+  int status = 200,
+  Object body = _geoapifyPayload,
+}) =>
+    MockClient((request) async {
+      uris?.add(request.url);
+      return http.Response(
+        body is String ? body : jsonEncode(body),
+        status,
+        headers: const {'content-type': 'application/json'},
+      );
+    });
+
 MockClient _discountsClient(Object body, {int status = 200}) => MockClient(
       (_) async => http.Response(
         body is String ? body : jsonEncode(body),
@@ -138,21 +192,30 @@ MockClient _discountsClient(Object body, {int status = 200}) => MockClient(
     );
 
 ShopDirectoryController _controller({
-  http.Client? placesClient,
+  http.Client? googleClient,
+  http.Client? geoapifyClient,
+  bool useGeoapifyPrimary = false,
   http.Client? discountsClient,
   Future<String> Function(String key)? assetLoader,
   MapsService? mapsService,
   void Function(String title, String message)? notify,
   String apiKey = 'test-key',
+  String geoapifyKey = 'test-key',
   DateTime Function()? clock,
 }) {
   final day = DateTime(2026, 12, 17, 9);
   return ShopDirectoryController(
-    placesService: PlacesCoffeeService(
-      client: placesClient ?? _placesClient(),
+    geoapifyService: GeoapifyCoffeeService(
+      client: geoapifyClient ?? _geoapifyClient(),
+      apiKey: geoapifyKey,
+      timeout: const Duration(seconds: 2),
+    ),
+    googleService: GooglePlacesCoffeeService(
+      client: googleClient ?? _placesClient(),
       apiKey: apiKey,
       timeout: const Duration(seconds: 2),
     ),
+    useGeoapifyPrimary: useGeoapifyPrimary,
     discountsService: DiscountsService(
       client: discountsClient ?? _discountsClient(_feed()),
       remoteUrl: 'https://example.test/active_discounts.json',
@@ -166,6 +229,125 @@ ShopDirectoryController _controller({
 }
 
 void main() {
+  group('GeoapifyCoffeeService', () {
+    test('builds the Karachi rect request with categories, limit and key',
+        () async {
+      final uris = <Uri>[];
+      final service = GeoapifyCoffeeService(
+        client: _geoapifyClient(uris: uris),
+        apiKey: 'geo-key',
+      );
+
+      final shops = await service.searchCoffeeShops();
+
+      final uri = uris.single;
+      expect(uri.toString(), startsWith('https://api.geoapify.com/v2/places'));
+      expect(uri.queryParameters['categories'], 'catering.cafe');
+      expect(uri.queryParameters['filter'], 'rect:66.90,24.75,67.25,25.05');
+      expect(uri.queryParameters['limit'], '50');
+      expect(uri.queryParameters['apiKey'], 'geo-key');
+      expect(uri.queryParameters['bias'], isNull);
+
+      // The unnamed feature is skipped, leaving two named cafés.
+      expect(shops, hasLength(2));
+      expect(shops.map((shop) => shop.name), ['FLOC', 'Esquires Coffee']);
+      expect(service.sourceLabel, 'Geoapify');
+    });
+
+    test('maps GeoJSON features onto CoffeeShopModel with a maps callback uri',
+        () async {
+      final service = GeoapifyCoffeeService(
+        client: _geoapifyClient(),
+        apiKey: 'geo-key',
+      );
+      final shops = await service.searchCoffeeShops();
+
+      final floc = shops.first;
+      expect(floc.id, 'geo_floc_1');
+      expect(floc.name, 'FLOC');
+      expect(floc.area, 'DHA Phase 5');
+      expect(floc.addressHint, contains('Khayaban-e-Ittehad'));
+      expect(floc.latitude, closeTo(24.818757, 1e-6));
+      expect(floc.longitude, closeTo(67.039538, 1e-6));
+      expect(
+        floc.googleMapsUri,
+        'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
+      );
+      expect(floc.googlePlaceId, isNull);
+      expect(floc.isOpenNow, isNull);
+      expect(floc.coordinatesLabel, '24.8188, 67.0395');
+
+      // No `formatted` field: address falls back to `address_line2` and the
+      // coordinates fall back to the GeoJSON geometry.
+      final esquires = shops.last;
+      expect(esquires.area, 'Clifton');
+      expect(esquires.addressHint, 'Clifton Block 4, Karachi, Sindh, Pakistan');
+      expect(esquires.latitude, closeTo(24.81345, 1e-6));
+      expect(esquires.longitude, closeTo(67.02986, 1e-6));
+    });
+
+    test('biases toward a neighbourhood chip and supports circle search', () {
+      final service =
+          GeoapifyCoffeeService(client: _geoapifyClient(), apiKey: 'geo-key');
+
+      final clifton = service.buildUri(area: 'Clifton');
+      expect(clifton.queryParameters['filter'],
+          'rect:66.90,24.75,67.25,25.05');
+      expect(clifton.queryParameters['bias'], 'proximity:67.03,24.813');
+
+      final nearby = service.buildUri(
+        latitude: 24.86,
+        longitude: 67.0,
+        radiusMeters: 2500,
+      );
+      expect(nearby.queryParameters['filter'], 'circle:67.0,24.86,2500');
+      expect(nearby.queryParameters['bias'], isNull);
+    });
+
+    test('treats the placeholder key as missing and skips the network', () async {
+      var calls = 0;
+      final service = GeoapifyCoffeeService(
+        client: MockClient((_) async {
+          calls++;
+          return http.Response('{}', 200);
+        }),
+        apiKey: 'YOUR_GEOAPIFY_API_KEY',
+      );
+
+      expect(service.hasApiKey, isFalse);
+      await expectLater(
+        service.searchCoffeeShops(),
+        throwsA(isA<PlacesApiException>()
+            .having((e) => e.missingApiKey, 'missingApiKey', isTrue)),
+      );
+      expect(calls, 0);
+    });
+
+    test('reports quota and auth errors readably', () async {
+      final quota = GeoapifyCoffeeService(
+        client: _geoapifyClient(status: 429, body: {'message': 'limit'}),
+        apiKey: 'geo-key',
+      );
+      await expectLater(
+        quota.searchCoffeeShops(),
+        throwsA(isA<PlacesApiException>()
+            .having((e) => e.statusCode, 'statusCode', 429)
+            .having((e) => e.message, 'message', contains('quota'))),
+      );
+
+      final auth = GeoapifyCoffeeService(
+        client: _geoapifyClient(status: 401, body: {'message': 'bad key'}),
+        apiKey: 'geo-key',
+      );
+      await expectLater(
+        auth.searchCoffeeShops(),
+        throwsA(isA<PlacesApiException>()
+            .having((e) => e.statusCode, 'statusCode', 401)
+            .having((e) => e.message, 'message', contains('refused'))),
+      );
+    });
+  });
+
   group('PlacesCoffeeService', () {
     test('posts the search with the API key, strict field mask and default query',
         () async {
@@ -180,7 +362,7 @@ void main() {
       final shops = await service.searchCoffeeShops();
 
       expect(captured.method, 'POST');
-      expect(captured.url.toString(), PlacesCoffeeService.searchEndpoint);
+      expect(captured.url.toString(), GooglePlacesCoffeeService.searchEndpoint);
       expect(captured.url.toString(),
           'https://places.googleapis.com/v1/places:searchText');
       expect(_header(captured, 'X-Goog-Api-Key'), 'test-key');
@@ -197,10 +379,10 @@ void main() {
     });
 
     test('builds area queries for the Karachi neighbourhood filter', () async {
-      expect(PlacesCoffeeService.buildQuery(), 'specialty coffee Karachi');
-      expect(PlacesCoffeeService.buildQuery(area: 'all'),
+      expect(GooglePlacesCoffeeService.buildQuery(), 'specialty coffee Karachi');
+      expect(GooglePlacesCoffeeService.buildQuery(area: 'all'),
           'specialty coffee Karachi');
-      expect(PlacesCoffeeService.buildQuery(area: 'Clifton'),
+      expect(GooglePlacesCoffeeService.buildQuery(area: 'Clifton'),
           'specialty coffee Clifton Karachi');
 
       final queries = <String>[];
@@ -383,6 +565,168 @@ void main() {
     });
   });
 
+  group('ShopDirectoryController with Geoapify primary', () {
+    test('loads Geoapify spots, joins discounts and labels the source',
+        () async {
+      final geoUris = <Uri>[];
+      final googleQueries = <String>[];
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        geoapifyClient: _geoapifyClient(uris: geoUris),
+        googleClient: _placesClient(queries: googleQueries),
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.hasError, isFalse);
+      expect(controller.usingFallback.value, isFalse);
+      expect(controller.activeSource.value, 'Geoapify');
+      expect(controller.lastSyncLabel, startsWith('Live from Geoapify'));
+      expect(controller.shops, hasLength(2));
+      // Google is never called when Geoapify succeeds.
+      expect(googleQueries, isEmpty);
+      expect(geoUris.single.queryParameters['categories'], 'catering.cafe');
+
+      final floc = controller.shops.firstWhere((shop) => shop.name == 'FLOC');
+      expect(floc.discounts.map((offer) => offer.bank), ['HBL']);
+      final esquires =
+          controller.shops.firstWhere((shop) => shop.name == 'Esquires Coffee');
+      expect(esquires.discounts.single.summary, 'Meezan Bank · 50% off');
+      expect(controller.discountedCount, 2);
+    });
+
+    test('sends the selected neighbourhood as a proximity bias', () async {
+      final geoUris = <Uri>[];
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        geoapifyClient: _geoapifyClient(uris: geoUris),
+      );
+
+      await controller.fetchDynamicShops();
+      await controller.selectNeighborhood('clifton');
+
+      expect(geoUris, hasLength(2));
+      expect(geoUris.last.queryParameters['bias'], 'proximity:67.03,24.813');
+      expect(geoUris.last.queryParameters['filter'],
+          'rect:66.90,24.75,67.25,25.05');
+    });
+
+    test('falls back to Google Places when Geoapify returns an error',
+        () async {
+      final googleQueries = <String>[];
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        geoapifyClient: _geoapifyClient(status: 500, body: {'message': 'down'}),
+        googleClient: _placesClient(queries: googleQueries),
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.hasError, isFalse);
+      expect(controller.activeSource.value, 'Google Fallback');
+      expect(controller.usingFallback.value, isFalse);
+      expect(controller.lastSyncLabel, startsWith('Live from Google Fallback'));
+      expect(googleQueries, ['specialty coffee Karachi']);
+      expect(controller.shops.map((shop) => shop.name),
+          ['FLOC', 'Esquires Coffee']);
+      // The Google reply carries live open status.
+      expect(controller.shops.first.isOpenNow, isTrue);
+    });
+
+    test('falls back to Google Places when Geoapify returns no cafes',
+        () async {
+      final googleQueries = <String>[];
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        geoapifyClient: _geoapifyClient(body: {'features': []}),
+        googleClient: _placesClient(queries: googleQueries),
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.activeSource.value, 'Google Fallback');
+      expect(googleQueries, ['specialty coffee Karachi']);
+      expect(controller.shops, hasLength(2));
+    });
+
+    test('skips Google when its key is empty and uses the offline cache',
+        () async {
+      final googleQueries = <String>[];
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        apiKey: '',
+        geoapifyClient: _geoapifyClient(status: 429, body: {'message': 'quota'}),
+        googleClient: _placesClient(queries: googleQueries),
+        assetLoader: (key) async {
+          expect(key, ShopDirectoryController.fallbackCafesAsset);
+          return jsonEncode(_fallbackCafes);
+        },
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(googleQueries, isEmpty);
+      expect(controller.hasError, isFalse);
+      expect(controller.activeSource.value, 'Offline Cache');
+      expect(controller.usingFallback.value, isTrue);
+      expect(controller.lastSyncLabel, 'Offline Cache · saved spots');
+      expect(controller.shops, hasLength(2));
+      expect(controller.shops.first.discounts.single.bank, 'HBL');
+    });
+
+    test('uses the offline cache when Geoapify and Google both fail', () async {
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        geoapifyClient: _geoapifyClient(status: 500, body: {'message': 'down'}),
+        googleClient: _placesClient(status: 403, body: {
+          'error': {'message': 'API key not valid'}
+        }),
+        assetLoader: (_) async => jsonEncode(_fallbackCafes),
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.activeSource.value, 'Offline Cache');
+      expect(controller.usingFallback.value, isTrue);
+      expect(controller.shops, hasLength(2));
+    });
+
+    test('surfaces the Geoapify error when no provider or asset works',
+        () async {
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        apiKey: '',
+        geoapifyClient: _geoapifyClient(status: 500, body: {'message': 'down'}),
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.hasError, isTrue);
+      expect(controller.shops, isEmpty);
+      expect(controller.errorMessage.value, contains('Geoapify'));
+    });
+
+    test('opens the coordinate Google Maps callback link for Geoapify spots',
+        () async {
+      Uri? launched;
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        mapsService: MapsService(launch: (uri) async {
+          launched = uri;
+          return true;
+        }),
+      );
+      await controller.fetchDynamicShops();
+
+      await controller.openInGoogleMaps(controller.shops.first);
+
+      expect(
+        launched.toString(),
+        'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
+      );
+    });
+  });
+
   group('ShopDirectoryController with Places', () {
     test('loads Places spots and joins discounts by place id and café name',
         () async {
@@ -396,7 +740,8 @@ void main() {
       expect(controller.usingFallback.value, isFalse);
       expect(controller.shops, hasLength(2));
       expect(controller.lastSyncedAt.value, isNotNull);
-      expect(controller.lastSyncLabel, contains('Live from Google Maps'));
+      expect(controller.activeSource.value, 'Google Fallback');
+      expect(controller.lastSyncLabel, contains('Live from Google Fallback'));
 
       final floc = controller.shops.firstWhere((shop) => shop.name == 'FLOC');
       expect(floc.discounts.map((offer) => offer.bank), ['HBL']);
@@ -433,7 +778,7 @@ void main() {
     test('re-queries Places when a neighbourhood chip is selected', () async {
       final queries = <String>[];
       final controller =
-          _controller(placesClient: _placesClient(queries: queries));
+          _controller(googleClient: _placesClient(queries: queries));
 
       await controller.fetchDynamicShops();
       await controller.selectNeighborhood('clifton');
@@ -446,11 +791,13 @@ void main() {
         'specialty coffee Gulshan Karachi',
         'specialty coffee Karachi',
       ]);
+      expect(controller.activeSource.value, 'Google Fallback');
     });
 
     test('uses the bundled fallback list when Places fails', () async {
       final controller = _controller(
-        placesClient: _placesClient(status: 500, body: {'error': {}}),
+        googleClient: _placesClient(status: 500, body: {'error': {}}),
+        geoapifyKey: '',
         assetLoader: (key) async {
           expect(key, ShopDirectoryController.fallbackCafesAsset);
           return jsonEncode(_fallbackCafes);
@@ -464,7 +811,8 @@ void main() {
       expect(controller.shops, hasLength(2));
       expect(controller.shops.first.name, 'FLOC');
       expect(controller.shops.first.discounts.single.bank, 'HBL');
-      expect(controller.lastSyncLabel, contains('Saved spots'));
+      expect(controller.activeSource.value, 'Offline Cache');
+      expect(controller.lastSyncLabel, contains('Offline Cache'));
 
       // Offline spots have no live hours, so "Open now" hides them.
       controller.toggleOpenNow();
@@ -474,6 +822,7 @@ void main() {
     test('uses the fallback list when no API key is compiled in', () async {
       final controller = _controller(
         apiKey: '',
+        geoapifyKey: '',
         assetLoader: (_) async => jsonEncode(_fallbackCafes),
       );
 
@@ -486,7 +835,8 @@ void main() {
     test('surfaces an error when Places and the fallback asset both fail',
         () async {
       final controller = _controller(
-        placesClient: _placesClient(status: 500, body: {'error': {}}),
+        googleClient: _placesClient(status: 500, body: {'error': {}}),
+        geoapifyKey: '',
       );
 
       await controller.fetchDynamicShops();
@@ -501,7 +851,7 @@ void main() {
       var fail = false;
       final messages = <String>[];
       final controller = _controller(
-        placesClient: MockClient((request) async {
+        googleClient: MockClient((request) async {
           if (fail) {
             return http.Response(jsonEncode({'error': {}}), 503);
           }
@@ -509,6 +859,7 @@ void main() {
               headers: const {'content-type': 'application/json'});
         }),
         assetLoader: (_) async => throw Exception('no asset'),
+        geoapifyKey: '',
         notify: (title, message) => messages.add('$title: $message'),
       );
 

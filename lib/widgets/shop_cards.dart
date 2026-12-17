@@ -253,9 +253,9 @@ class SpotlightShopCard extends StatelessWidget {
   }
 }
 
-/// Full-width list card used in the Karachi spot finder. Shows live open or
-/// closed status, rating, address, matched bank discounts and a Google Maps
-/// button.
+/// Full-width list card used in the Karachi spot finder. Shows the area and
+/// coordinate tags, live open or closed status, rating, address, matched bank
+/// discounts and an "Open in Google Maps" button.
 class DirectoryShopCard extends StatelessWidget {
   const DirectoryShopCard({
     super.key,
@@ -321,20 +321,49 @@ class DirectoryShopCard extends StatelessWidget {
                         ),
                         if (distanceLabel != null) ...[
                           const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.almond,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                distanceLabel!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: AppColors.caramelDeep,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
-                            decoration: BoxDecoration(
-                              color: AppColors.almond,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              distanceLabel!,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: AppColors.caramelDeep,
-                                fontWeight: FontWeight.w600,
+                          ),
+                        ],
+                        if (shop.coordinatesLabel != null) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.almond,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                shop.coordinatesLabel!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: AppColors.mutedGray,
+                                  fontWeight: FontWeight.w500,
+                                  fontSize: 10,
+                                ),
                               ),
                             ),
                           ),
@@ -404,11 +433,11 @@ class DirectoryShopCard extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onGoogleMaps,
                   icon: const Icon(Icons.map_outlined, size: 15),
-                  label: const Text('Google Maps'),
+                  label: const Text('Open in Google Maps'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.espresso,
                     minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     visualDensity: VisualDensity.compact,
                     side: const BorderSide(color: AppColors.crema),
@@ -420,14 +449,19 @@ class DirectoryShopCard extends StatelessWidget {
                     ),
                   ),
                 ),
-              const Spacer(),
-              Text(
-                shop.hasDiscounts
-                    ? '${shop.discounts.length} offer${shop.discounts.length == 1 ? '' : 's'}'
-                    : 'View spot',
-                style: theme.textTheme.labelSmall?.copyWith(
-                      color: AppColors.mutedGray,
-                    ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  shop.hasDiscounts
+                      ? '${shop.discounts.length} offer${shop.discounts.length == 1 ? '' : 's'}'
+                      : 'View spot',
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                        color: AppColors.mutedGray,
+                      ),
+                ),
               ),
               const SizedBox(width: 4),
               const Icon(

@@ -13,23 +13,31 @@ import '../services/location_service.dart';
 import '../services/maps_service.dart';
 import '../services/places_coffee_service.dart';
 
-/// Loads live Karachi coffee spots from Google Places API (New), joins each
-/// spot with the active bank card discounts feed, and exposes the result
-/// reactively for the Spots tab.
+/// Loads live Karachi coffee spots, joins each spot with the active bank
+/// card discounts feed, and exposes the result reactively for the Spots tab.
 ///
-/// When Places cannot be reached (or no API key is compiled in) the bundled
+/// Provider order comes from [PlacesConfig.useGeoapifyPrimary]: Geoapify
+/// Places API v2 first, then Google Places API (New) as a fallback when a
+/// Google key is present. If Geoapify fails (timeout, non-200, quota, empty
+/// result) or no key is set, the controller tries the next provider.
+///
+/// When every provider fails (offline, bad keys) the bundled
 /// `assets/data/fallback_cafes.json` list is shown instead, still joined with
 /// the discounts feed.
 class ShopDirectoryController extends GetxController {
   ShopDirectoryController({
-    PlacesCoffeeService? placesService,
+    CoffeePlacesProvider? geoapifyService,
+    CoffeePlacesProvider? googleService,
+    bool useGeoapifyPrimary = PlacesConfig.useGeoapifyPrimary,
     DiscountsService? discountsService,
     Future<String> Function(String key)? assetLoader,
     LocationService? locationService,
     MapsService? mapsService,
     void Function(String title, String message)? notify,
     DateTime Function()? clock,
-  })  : _places = placesService ?? PlacesCoffeeService(),
+  })  : _geoapify = geoapifyService ?? GeoapifyCoffeeService(),
+        _google = googleService ?? GooglePlacesCoffeeService(),
+        _preferGeoapify = useGeoapifyPrimary,
         _discounts = discountsService ?? DiscountsService(),
         _assetLoader = assetLoader ?? rootBundle.loadString,
         _location = locationService ?? const LocationService(),
@@ -39,7 +47,9 @@ class ShopDirectoryController extends GetxController {
 
   static const String fallbackCafesAsset = 'assets/data/fallback_cafes.json';
 
-  final PlacesCoffeeService _places;
+  final CoffeePlacesProvider _geoapify;
+  final CoffeePlacesProvider _google;
+  final bool _preferGeoapify;
   final DiscountsService _discounts;
   final Future<String> Function(String key) _assetLoader;
   final LocationService _location;
@@ -67,12 +77,17 @@ class ShopDirectoryController extends GetxController {
   final RxString errorMessage = ''.obs;
   final Rx<DateTime?> lastSyncedAt = Rxn<DateTime>();
 
+  /// Which provider supplied the current list: `Geoapify`,
+  /// `Google Fallback`, or `Offline Cache`. Empty before the first load.
+  final RxString activeSource = ''.obs;
+
   /// Filter state: open-now toggle, neighbourhood chip and free-text search.
   final RxBool openNowOnly = false.obs;
   final RxString neighborhood = ''.obs; // '' (or 'all') = all Karachi
   final RxString searchQuery = ''.obs;
 
-  /// True while the list comes from the bundled fallback instead of Places.
+  /// True while the list comes from the bundled fallback instead of a live
+  /// provider.
   final RxBool usingFallback = false.obs;
 
   final Rxn<CoffeeShopModel> selectedShop = Rxn<CoffeeShopModel>();
@@ -82,9 +97,9 @@ class ShopDirectoryController extends GetxController {
   final RxBool isLocating = false.obs;
   final RxBool sortByDistance = false.obs;
 
-  List<PlaceArea> get areas => PlacesCoffeeService.areas;
+  List<PlaceArea> get areas => PlaceArea.areas;
 
-  PlaceArea? get selectedArea => PlacesCoffeeService.areaById(neighborhood.value);
+  PlaceArea? get selectedArea => PlaceArea.areaById(neighborhood.value);
 
   bool get hasData => shops.isNotEmpty;
   bool get hasError => errorMessage.value.isNotEmpty;
@@ -102,8 +117,9 @@ class ShopDirectoryController extends GetxController {
     fetchDynamicShops();
   }
 
-  /// Pulls live coffee spots from Google Places and joins them with the
-  /// active bank discounts.
+  /// Pulls live coffee spots from the provider chain (Geoapify first, Google
+  /// Places fallback next, bundled list last) and joins them with the active
+  /// bank discounts.
   ///
   /// [showLoader] is false for pull-to-refresh, where [RefreshIndicator] owns
   /// the spinner; a failed refresh keeps the existing list and surfaces a
@@ -118,35 +134,52 @@ class ShopDirectoryController extends GetxController {
     final discountsFuture = _discounts.fetchActiveDiscounts(today: today);
 
     List<CoffeeShopModel>? next;
+    String? nextSource;
     String? failure;
-    try {
-      next = await _places.searchCoffeeShops(area: selectedArea?.queryArea);
-    } on PlacesApiException catch (error) {
-      failure = error.message;
-    } catch (_) {
-      failure =
-          'Something went wrong loading live coffee spots. Please try again.';
+
+    for (final provider in _providerOrder()) {
+      if (!provider.hasApiKey) {
+        failure ??= _missingKeyMessage(provider);
+        continue;
+      }
+      try {
+        final result = await provider.searchCoffeeShops(
+          area: selectedArea?.queryArea,
+        );
+        if (result.isNotEmpty) {
+          next = result;
+          nextSource = provider.sourceLabel;
+          break;
+        }
+        failure ??= '${provider.sourceLabel} returned no coffee spots.';
+      } on PlacesApiException catch (error) {
+        failure ??= error.message;
+      } catch (_) {
+        failure ??=
+            'Something went wrong loading live coffee spots. Please try again.';
+      }
     }
 
     final discounts = await discountsFuture;
-    var fallback = false;
 
     if (next == null) {
-      // Places failed (offline, bad key, quota): use the bundled list.
+      // Every live provider failed: use the bundled list.
       try {
         final raw = await _assetLoader(fallbackCafesAsset);
         final saved = _parseFallback(raw);
         if (saved.isNotEmpty) {
           next = saved;
-          fallback = true;
+          nextSource = PlacesSource.offlineCache;
         }
       } catch (_) {
-        // Keep the Places failure message below.
+        // Keep the provider failure message below.
       }
     }
 
     if (next != null) {
+      final fallback = nextSource == PlacesSource.offlineCache;
       shops.assignAll(_attachDiscounts(next, discounts));
+      activeSource.value = nextSource!;
       usingFallback.value = fallback;
       lastSyncedAt.value = _clock();
       if (fallback && failure != null && hadShops && !showLoader) {
@@ -163,6 +196,21 @@ class ShopDirectoryController extends GetxController {
     }
 
     isLoading.value = false;
+  }
+
+  /// Geoapify first when [PlacesConfig.useGeoapifyPrimary] is true; the
+  /// Google Places provider is always next so it can act as the fallback.
+  List<CoffeePlacesProvider> _providerOrder() => _preferGeoapify
+      ? [_geoapify, _google]
+      : [_google, _geoapify];
+
+  static String _missingKeyMessage(CoffeePlacesProvider provider) {
+    if (provider is GeoapifyCoffeeService) {
+      return 'Geoapify API key is not set. Add GEOAPIFY_API_KEY with '
+          '--dart-define to load live coffee spots.';
+    }
+    return 'Google Places API key is not set. Add GOOGLE_PLACES_API_KEY with '
+        '--dart-define to use the Google fallback.';
   }
 
   Future<void> refreshDirectory() => fetchDynamicShops(showLoader: false);
@@ -266,20 +314,18 @@ class ShopDirectoryController extends GetxController {
 
   /// Short label for the status line above the list.
   String get lastSyncLabel {
-    if (usingFallback.value) {
-      return 'Saved spots · Google Maps unavailable';
+    final source = activeSource.value;
+    if (source == PlacesSource.offlineCache) {
+      return 'Offline Cache · saved spots';
     }
+    final label = source.isEmpty ? 'Live' : 'Live from $source';
     final time = lastSyncedAt.value;
-    if (time == null) return 'Google Maps';
+    if (time == null) return label;
     final diff = _clock().difference(time);
-    if (diff.inSeconds < 60) return 'Live from Google Maps · just updated';
-    if (diff.inMinutes < 60) {
-      return 'Live from Google Maps · ${diff.inMinutes} min ago';
-    }
-    if (diff.inHours < 24) {
-      return 'Live from Google Maps · ${diff.inHours} h ago';
-    }
-    return 'Live from Google Maps · ${time.day}/${time.month}';
+    if (diff.inSeconds < 60) return '$label · just updated';
+    if (diff.inMinutes < 60) return '$label · ${diff.inMinutes} min ago';
+    if (diff.inHours < 24) return '$label · ${diff.inHours} h ago';
+    return '$label · ${time.day}/${time.month}';
   }
 
   /// Straight-line distance from the device to [shop], or null while the
@@ -325,7 +371,8 @@ class ShopDirectoryController extends GetxController {
 
   void toggleOpenNow() => openNowOnly.value = !openNowOnly.value;
 
-  /// Switches the neighbourhood filter and re-queries Places with that area.
+  /// Switches the neighbourhood filter and re-queries the live providers with
+  /// that area.
   Future<void> selectNeighborhood(String areaId) async {
     final next = areaId.trim().toLowerCase() == 'all' ? '' : areaId.trim();
     if (neighborhood.value == next) return;
@@ -347,8 +394,9 @@ class ShopDirectoryController extends GetxController {
     }
   }
 
-  /// Opens the shop's canonical Google Maps link from Places, falling back to
-  /// a name-and-address Maps search for offline spots.
+  /// Opens the shop's Google Maps link: the canonical Places link when Google
+  /// supplied it, the coordinate link built by Geoapify, or a name-and-address
+  /// Maps search for offline spots.
   Future<void> openInGoogleMaps(CoffeeShopModel shop) async {
     final raw = shop.googleMapsUri?.trim() ?? '';
     final uri = raw.isEmpty ? null : Uri.tryParse(raw);
@@ -381,7 +429,8 @@ class ShopDirectoryController extends GetxController {
 
   @override
   void onClose() {
-    _places.dispose();
+    _geoapify.dispose();
+    _google.dispose();
     _discounts.dispose();
     super.onClose();
   }

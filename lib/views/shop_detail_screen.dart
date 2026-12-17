@@ -75,6 +75,14 @@ class ShopDetailScreen extends StatelessWidget {
                         label: 'Area',
                         value: shop.displayAddress,
                       ),
+                      if (shop.coordinatesLabel != null) ...[
+                        const _InfoDivider(),
+                        _InfoRow(
+                          icon: Icons.my_location_rounded,
+                          label: 'Coords',
+                          value: shop.coordinatesLabel!,
+                        ),
+                      ],
                     ],
                   ),
                 ),
