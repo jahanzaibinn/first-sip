@@ -271,7 +271,7 @@ void main() {
       expect(floc.longitude, closeTo(67.039538, 1e-6));
       expect(
         floc.googleMapsUri,
-        'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
+        'https://www.google.com/maps/search/?api=1&query=FLOC%2C+Khayaban-e-Ittehad%2C+DHA+Phase+5%2C+Karachi%2C+Sindh%2C+Pakistan',
       );
       expect(floc.googlePlaceId, isNull);
       expect(floc.isOpenNow, isNull);
@@ -706,8 +706,7 @@ void main() {
       expect(controller.errorMessage.value, contains('Geoapify'));
     });
 
-    test('opens the coordinate Google Maps callback link for Geoapify spots',
-        () async {
+    test('opens the name-based Google Maps link for Geoapify spots', () async {
       Uri? launched;
       final controller = _controller(
         useGeoapifyPrimary: true,
@@ -722,7 +721,7 @@ void main() {
 
       expect(
         launched.toString(),
-        'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
+        'https://www.google.com/maps/search/?api=1&query=FLOC%2C+Khayaban-e-Ittehad%2C+DHA+Phase+5%2C+Karachi%2C+Sindh%2C+Pakistan',
       );
     });
   });

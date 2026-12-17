@@ -103,8 +103,8 @@ joins the list with active bank card discounts. Both providers implement the
   → `id`, `properties.name` → `name` (unnamed entries are skipped),
   `properties.formatted` (or `address_line2`) → address, `lat`/`lon` →
   coordinates, and a key-free callback link
-  `https://www.google.com/maps/search/?api=1&query=<lat>,<lon>` →
-  `googleMapsUri`.
+  `https://www.google.com/maps/search/?api=1&query=<name>, <address>` →
+  `googleMapsUri` (coordinates are used only when the feature has no name).
 - **Fallback chain:** when Geoapify fails (timeout, non-200, quota error or an
   empty result) the controller tries `GooglePlacesCoffeeService` (only if a
   Google key is set). That preserved provider sends `POST` to

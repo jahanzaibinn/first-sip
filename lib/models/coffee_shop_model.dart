@@ -348,9 +348,26 @@ class CoffeeShopModel {
     }
 
     final area = _areaFromAddress(address);
-    final mapsUri = latitude != null && longitude != null
-        ? 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude'
-        : null;
+    // Search by name and address so Google Maps opens the named place. Fall
+    // back to coordinates only when there is no name to search for.
+    final locality = address.isNotEmpty ? address : area;
+    final String query;
+    if (name.isEmpty) {
+      query = locality;
+    } else if (locality.isEmpty) {
+      query = name;
+    } else if (locality.toLowerCase().startsWith(name.toLowerCase())) {
+      // Geoapify often puts the name at the start of the formatted address.
+      query = locality;
+    } else {
+      query = '$name, $locality';
+    }
+    final mapsUri = query.isNotEmpty
+        ? 'https://www.google.com/maps/search/?api=1&query='
+            '${Uri.encodeQueryComponent(query)}'
+        : latitude != null && longitude != null
+            ? 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude'
+            : null;
 
     return CoffeeShopModel(
       id: id.isEmpty ? _slug(name) : id,
