@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import 'bank_discount_model.dart';
 
 /// Categories powering the Karachi spot finder filter chips.
@@ -151,7 +153,9 @@ class CoffeeShopModel {
   /// Only used when the payload carries no priced menu items.
   final String _fallbackPriceRange;
 
-  bool get hasCoordinates => latitude != null && longitude != null;
+  /// True when the shop has sane coordinates inside Karachi's rough bounds.
+  /// `0.0` defaults and `[lon, lat]` swaps are rejected before this is true.
+  bool get hasCoordinates => isKnownKarachiCoordinate(latitude, longitude);
 
   bool get hasDiscounts => discounts.isNotEmpty;
 
@@ -260,7 +264,13 @@ class CoffeeShopModel {
         : hint.isNotEmpty
             ? hint
             : areaName;
-    return [name, if (locality.isNotEmpty) locality, 'Karachi'].join(', ');
+    final parts = <String>[name.trim()];
+    if (locality.isNotEmpty) parts.add(locality);
+    final joined = parts.where((part) => part.isNotEmpty).join(', ');
+    if (!joined.toLowerCase().contains('karachi')) {
+      parts.add('Karachi');
+    }
+    return parts.where((part) => part.isNotEmpty).join(', ');
   }
 
   bool get isLateNight => categories.contains(ShopCategory.lateNight);
@@ -327,6 +337,73 @@ class CoffeeShopModel {
             .any((category) => category.label.toLowerCase().contains(needle));
   }
 
+  // Karachi's rough bounding box, used to reject swapped or zero coordinates.
+  static const double karachiMinLat = 24.5;
+  static const double karachiMaxLat = 25.3;
+  static const double karachiMinLon = 66.6;
+  static const double karachiMaxLon = 67.6;
+
+  /// True for a finite lat/lon pair in the global WGS84 range, and not `0,0`.
+  static bool isValidLatLon(double? lat, double? lon) {
+    if (lat == null || lon == null) return false;
+    if (!lat.isFinite || !lon.isFinite) return false;
+    if (lat.abs() < 1e-9 && lon.abs() < 1e-9) return false;
+    return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+  }
+
+  /// True when [lat]/[lon] are valid and inside Karachi's rough bounds.
+  static bool isKnownKarachiCoordinate(double? lat, double? lon) {
+    if (!isValidLatLon(lat, lon)) return false;
+    return lat! >= karachiMinLat &&
+        lat <= karachiMaxLat &&
+        lon! >= karachiMinLon &&
+        lon <= karachiMaxLon;
+  }
+
+  /// True when [value] is a plain `lat,lon` coordinate query.
+  static bool isCoordinatePair(String value) =>
+      RegExp(r'^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$').hasMatch(value.trim());
+
+  /// Returns verified coordinates inside Karachi, or null.
+  ///
+  /// Fixes an obvious `[lon, lat]` axis swap and rejects `0,0` defaults and
+  /// points outside Karachi, so a map link never opens at a random pin.
+  static ({double lat, double lon})? verifyCoordinates(
+    double? lat,
+    double? lon,
+  ) {
+    if (!isValidLatLon(lat, lon)) return null;
+    if (isKnownKarachiCoordinate(lat, lon)) {
+      return (lat: lat!, lon: lon!);
+    }
+    if (isKnownKarachiCoordinate(lon, lat)) {
+      debugPrint(
+        '[CoffeeShopModel] fixed swapped coordinates: '
+        'lat=$lat lon=$lon -> lat=$lon lon=$lat',
+      );
+      return (lat: lon!, lon: lat!);
+    }
+    return null;
+  }
+
+  static String? _safeGoogleMapsUri(Object? value, double? lat, double? lon) {
+    final raw = _nullableString(value);
+    if (raw == null) return null;
+    final uri = Uri.tryParse(raw);
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return null;
+    }
+    final query = uri.queryParameters['query']?.trim() ?? '';
+    if (isCoordinatePair(query) && !isKnownKarachiCoordinate(lat, lon)) {
+      return null;
+    }
+    return raw;
+  }
+
+  static String _nameMapsUri(String name) =>
+      'https://www.google.com/maps/search/?api=1&query='
+      '${Uri.encodeComponent('$name, Karachi')}';
+
   factory CoffeeShopModel.fromJson(Map<String, dynamic> json) {
     final name = _string(json['name']);
     final categories = _stringList(json['categories'])
@@ -345,6 +422,11 @@ class CoffeeShopModel {
         if (item.name.isNotEmpty) menu.add(item);
       }
     }
+
+    final coords = verifyCoordinates(
+      _nullableDouble(json['lat'] ?? json['latitude']),
+      _nullableDouble(json['lng'] ?? json['lon'] ?? json['longitude']),
+    );
 
     return CoffeeShopModel(
       id: _string(json['id']).isEmpty ? _slug(name) : _string(json['id']),
@@ -365,12 +447,16 @@ class CoffeeShopModel {
       addressHint: _string(json['addressHint'] ?? json['address']),
       badges: _stringList(json['badges']),
       menu: List.unmodifiable(menu),
-      latitude: _nullableDouble(json['lat'] ?? json['latitude']),
-      longitude: _nullableDouble(json['lng'] ?? json['lon'] ?? json['longitude']),
+      latitude: coords?.lat,
+      longitude: coords?.lon,
       googlePlaceId: _nullableString(
         json['placeId'] ?? json['googlePlaceId'] ?? json['google_place_id'],
       ),
-      googleMapsUri: _nullableString(json['googleMapsUri']),
+      googleMapsUri: _safeGoogleMapsUri(
+        json['googleMapsUri'],
+        coords?.lat,
+        coords?.lon,
+      ),
       isOpenNow: json['openNow'] is bool ? json['openNow'] as bool : null,
       discounts: _discountsFromJson(json['discounts']),
       fallbackPriceRange: _string(json['priceRange']),
@@ -455,21 +541,26 @@ class CoffeeShopModel {
     var address = _string(props['formatted']);
     if (address.isEmpty) address = _string(props['address_line2']);
 
-    double? latitude = _nullableDouble(props['lat']);
-    double? longitude = _nullableDouble(props['lon']);
-    if (latitude == null || longitude == null) {
+    double? rawLat = _nullableDouble(props['lat']);
+    double? rawLon = _nullableDouble(props['lon']);
+    if (rawLat == null || rawLon == null || !isValidLatLon(rawLat, rawLon)) {
       final geometry = feature['geometry'];
       if (geometry is Map) {
         final coordinates = geometry['coordinates'];
         if (coordinates is List && coordinates.length >= 2) {
-          longitude ??= _nullableDouble(coordinates[0]);
-          latitude ??= _nullableDouble(coordinates[1]);
+          // GeoJSON order is [lon, lat].
+          rawLon ??= _nullableDouble(coordinates[0]);
+          rawLat ??= _nullableDouble(coordinates[1]);
         }
       }
     }
-    if (latitude == null || longitude == null) return null;
+    final verified = verifyCoordinates(rawLat, rawLon);
+    if (verified == null) return null;
+    final latitude = verified.lat;
+    final longitude = verified.lon;
 
-    final openingHours = _text(props['opening_hours']) ?? _text(raw['opening_hours']);
+    final openingHours =
+        _text(props['opening_hours']) ?? _text(raw['opening_hours']);
 
     var website = _text(props['website']) ?? _text(raw['website']);
     if (website != null &&
@@ -488,8 +579,9 @@ class CoffeeShopModel {
       id: id.isEmpty ? _slug(name) : id,
       name: name,
       area: area,
-      tagline:
-          area.isEmpty ? 'Specialty coffee · Karachi' : 'Specialty coffee · $area',
+      tagline: area.isEmpty
+          ? 'Specialty coffee · Karachi'
+          : 'Specialty coffee · $area',
       description:
           'Live listing from Geoapify. Check the address, coordinates and '
           'card discounts before you head out.',
@@ -506,8 +598,7 @@ class CoffeeShopModel {
       badges: const [],
       latitude: latitude,
       longitude: longitude,
-      googleMapsUri:
-          'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude',
+      googleMapsUri: _nameMapsUri(name),
       isOpenNow: null,
     );
   }
@@ -557,13 +648,14 @@ class CoffeeShopModel {
       }
     }
 
-    double? latitude;
-    double? longitude;
+    double? rawLat;
+    double? rawLon;
     final location = json['location'];
     if (location is Map) {
-      latitude = _nullableDouble(location['latitude']);
-      longitude = _nullableDouble(location['longitude']);
+      rawLat = _nullableDouble(location['latitude']);
+      rawLon = _nullableDouble(location['longitude']);
     }
+    final verified = verifyCoordinates(rawLat, rawLon);
 
     final area = _areaFromAddress(address);
     final openNow = hoursMap?['openNow'];
@@ -573,14 +665,14 @@ class CoffeeShopModel {
       googlePlaceId: id.isEmpty ? null : id,
       name: name,
       area: area,
-      tagline:
-          area.isEmpty ? 'Specialty coffee · Karachi' : 'Specialty coffee · $area',
+      tagline: area.isEmpty
+          ? 'Specialty coffee · Karachi'
+          : 'Specialty coffee · $area',
       description:
           'Live listing from Google Places. Check today\'s hours, rating and '
           'card discounts before you head out.',
       vibeTag: 'Google Places listing',
-      openingHours:
-          openingHours.isEmpty ? null : openingHours.join('\n'),
+      openingHours: openingHours.isEmpty ? null : openingHours.join('\n'),
       rating: _nullableDouble(json['rating']),
       website: _nullableString(json['websiteUri']),
       phone: _nullableString(json['nationalPhoneNumber']),
@@ -590,9 +682,13 @@ class CoffeeShopModel {
       mustTry: const [],
       addressHint: address,
       badges: const [],
-      latitude: latitude,
-      longitude: longitude,
-      googleMapsUri: _nullableString(json['googleMapsUri']),
+      latitude: verified?.lat,
+      longitude: verified?.lon,
+      googleMapsUri: _safeGoogleMapsUri(
+        json['googleMapsUri'],
+        verified?.lat,
+        verified?.lon,
+      ),
       isOpenNow: openNow is bool ? openNow : null,
     );
   }
@@ -607,7 +703,8 @@ class CoffeeShopModel {
     final offers = <BankDiscountModel>[];
     for (final entry in value) {
       if (entry is! Map) continue;
-      final offer = BankDiscountModel.fromJson(Map<String, dynamic>.from(entry));
+      final offer =
+          BankDiscountModel.fromJson(Map<String, dynamic>.from(entry));
       if (offer.isValid) offers.add(offer);
     }
     return List.unmodifiable(offers);

@@ -100,11 +100,13 @@ active bank card discounts. Both live providers implement the
   their coordinates are within about 150 m. Curated rating, price range and
   discounts are kept; null `openingHours`, `phone` and `website` are filled
   from the live match with `copyWith(...)`. Unmatched live cafés are appended.
-- **Provider switch:** `PlacesConfig.useGeoapifyPrimary = true` (default).
-  `PlacesConfig.geoapifyApiKey` and `PlacesConfig.googlePlacesApiKey` are
-  compile-time constants read from `--dart-define=GEOAPIFY_API_KEY` and
-  `--dart-define=GOOGLE_PLACES_API_KEY`. The Geoapify sample placeholder
-  `YOUR_GEOAPIFY_API_KEY` counts as "no key".
+- **Provider switch and keys:** `ApiConfig` (`lib/services/api_config.dart`)
+  owns `useGeoapifyPrimary = true` (default), `geoapifyApiKey` and
+  `googlePlacesApiKey`, all read from `--dart-define=GEOAPIFY_API_KEY` and
+  `--dart-define=GOOGLE_PLACES_API_KEY`. `PlacesConfig` forwards to
+  `ApiConfig`. Empty keys and the sample placeholders
+  `YOUR_GEOAPIFY_API_KEY` / `YOUR_GOOGLE_PLACES_API_KEY` count as "no key".
+  No real key is stored in the repository.
 - **Geoapify (live):** `GeoapifyCoffeeService` sends `GET` to
   `https://api.geoapify.com/v2/places` with `categories=catering.cafe`,
   `limit=200` and `apiKey`. `All Karachi` uses
@@ -121,13 +123,17 @@ active bank card discounts. Both live providers implement the
   car dealers, jewellers, salons and other non-café places are dropped.
   `CoffeeShopModel.fromGeoapify` returns `null` for invalid features or
   missing coordinates, and `listFromGeoapifyResponse` filters out those null
-  entries. It maps `properties.place_id` → `id`, `properties.name` → `name`,
+  entries. It maps   `properties.place_id` → `id`, `properties.name` → `name`,
   `properties.formatted` (or `address_line2`) → address, `lat`/`lon` (or
-  `geometry.coordinates`) → coordinates, `opening_hours`, `website` (with
-  `https://` added when missing) and `contact.phone` / `raw.phone` /
-  `raw.mobile` → `phone`. `rating` is `null` because Geoapify/OpenStreetMap
-  has no star ratings, `source` is `Geoapify`, and `googleMapsUri` is
-  `https://www.google.com/maps/search/?api=1&query=<lat>,<lon>`.
+  `geometry.coordinates` in `[lon, lat]` order) → coordinates,
+  `opening_hours`, `website` (with `https://` added when missing) and
+  `contact.phone` / `raw.phone` / `raw.mobile` → `phone`. `rating` is `null`
+  because Geoapify/OpenStreetMap has no star ratings, `source` is `Geoapify`,
+  and `googleMapsUri` is the name search
+  `https://www.google.com/maps/search/?api=1&query=<name>%2C%20Karachi`.
+  Coordinates are checked before use: a `[lon, lat]` swap is fixed, and `0,0`
+  or points outside Karachi (rough bounds lat 24.5–25.3, lon 66.6–67.6)
+  reject the feature.
 - **Fallback chain:** when Geoapify fails (timeout, non-200, quota error or an
   empty result) the controller tries `GooglePlacesCoffeeService` (only if a
   Google key is set). That preserved provider sends `POST` to
@@ -140,18 +146,35 @@ active bank card discounts. Both live providers implement the
   bundled `assets/data/fallback_cafes.json` list.
 - **Active source:** `activeSource` is `Geoapify`, `Google Fallback` or
   `Offline Cache`. The screen shows it in a small badge and the status line.
+- **Google Maps links:** `MapsService.launchUriFor` builds the button link
+  from the exact shop instance. Google Fallback keeps its canonical Places
+  link (for example `maps.google.com/?cid=...`); every other shop uses a name
+  search built from `shop.mapsQuery` (name, area/address, Karachi). A
+  coordinate link is used only after `CoffeeShopModel.verifyCoordinates`
+  confirms valid lat/lon inside Karachi for that same shop. Directions use
+  `/maps/dir/` with the same name-based destination. In debug builds every
+  launch prints `id`, `name`, `lat`, `lon` and the final URI.
 - **Discounts:** `DiscountsService` reads `assets/data/active_discounts.json`
   from raw GitHub first, then from the bundled asset, and keeps only offers
   active today. Offers are matched to shops by `matched_place_id` == `places.id`
   first, then by normalized café name (Geoapify spots join by name).
 
-Supply one or both keys at build or run time:
+Supply one or both keys at build or run time from environment variables:
 
 ```bash
-flutter run --dart-define=GEOAPIFY_API_KEY=your-geoapify-key
-flutter run --dart-define=GEOAPIFY_API_KEY=your-geoapify-key --dart-define=GOOGLE_PLACES_API_KEY=your-google-key
-flutter build web --release --dart-define=GEOAPIFY_API_KEY=your-geoapify-key
+flutter run --dart-define=GEOAPIFY_API_KEY="$GEOAPIFY_API_KEY"
+flutter run --dart-define=GEOAPIFY_API_KEY="$GEOAPIFY_API_KEY" --dart-define=GOOGLE_PLACES_API_KEY="$GOOGLE_PLACES_API_KEY"
+flutter build web --release --dart-define=GEOAPIFY_API_KEY="$GEOAPIFY_API_KEY"
 ```
+
+`.env`, `.env.*` (except `.env.example`), key stores and `key.properties`
+are ignored by git. Copy `.env.example` to `.env` for local use, and export
+the values in your shell before running Flutter.
+
+**Key safety:** never commit a real key. If a key was ever committed or
+pushed, revoke it in the provider dashboard (Geoapify → API keys; Google
+Cloud → APIs & Services → Credentials), create a new key, and restrict it to
+the app or web origins. Then pass the new key only with `--dart-define`.
 
 Get the Geoapify key from your Geoapify account and enable **Places API v2**
 (the free plan includes daily credits). The Google key needs **Places API

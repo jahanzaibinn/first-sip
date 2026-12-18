@@ -245,7 +245,11 @@ class ShopDirectoryController extends GetxController {
     }
     for (var i = 0; i < live.length; i++) {
       if (usedLive.contains(i)) continue;
-      merged.add(live[i]);
+      final candidate = live[i];
+      // Drop live duplicates that point at a café already in the list, so
+      // each card maps to one exact shop.
+      if (merged.any((existing) => sameShop(existing, candidate))) continue;
+      merged.add(candidate);
     }
     return merged;
   }
@@ -270,9 +274,8 @@ class ShopDirectoryController extends GetxController {
 
   /// Geoapify first when [PlacesConfig.useGeoapifyPrimary] is true; the
   /// Google Places provider is always next so it can act as the fallback.
-  List<CoffeePlacesProvider> _providerOrder() => _preferGeoapify
-      ? [_geoapify, _google]
-      : [_google, _geoapify];
+  List<CoffeePlacesProvider> _providerOrder() =>
+      _preferGeoapify ? [_geoapify, _google] : [_google, _geoapify];
 
   static String _missingKeyMessage(CoffeePlacesProvider provider) {
     if (provider is GeoapifyCoffeeService) {
@@ -303,7 +306,8 @@ class ShopDirectoryController extends GetxController {
         byPlaceId.putIfAbsent(placeId, () => []).add(offer);
       }
       byName
-          .putIfAbsent(BankDiscountModel.normalizeName(offer.cafeName), () => [])
+          .putIfAbsent(
+              BankDiscountModel.normalizeName(offer.cafeName), () => [])
           .add(offer);
     }
 
@@ -444,15 +448,15 @@ class ShopDirectoryController extends GetxController {
     }
   }
 
-  /// Opens the shop's Google Maps link: the canonical Places link when Google
-  /// supplied it, the coordinate link built by Geoapify, or a name-and-address
-  /// Maps search for offline spots.
+  /// Opens the shop's Google Maps link.
+  ///
+  /// `MapsService.launchUriFor` builds the link from this exact shop: a
+  /// canonical Places link for Google Fallback spots, otherwise a name search
+  /// from the shop's own name and area. Coordinates are used only after they
+  /// pass validation.
   Future<void> openInGoogleMaps(CoffeeShopModel shop) async {
-    final raw = shop.googleMapsUri?.trim() ?? '';
-    final uri = raw.isEmpty ? null : Uri.tryParse(raw);
-    final opened = uri != null
-        ? await _maps.openUri(uri)
-        : await _maps.openMap(shop);
+    final uri = _maps.launchUriFor(shop);
+    final opened = await _maps.openUri(uri, shop: shop);
     if (opened) return;
     _notify(
       'Could not open Google Maps',

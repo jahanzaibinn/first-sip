@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/coffee_shop_model.dart';
+import 'api_config.dart';
 
 /// Provider names shown in the app's source badge and status line.
 class PlacesSource {
@@ -12,37 +13,27 @@ class PlacesSource {
   static const String offlineCache = 'Offline Cache';
 }
 
-/// Which live provider is tried first, and the keys compiled into the app.
+/// Provider names and key settings, forwarded from [ApiConfig].
 ///
 /// Keys are passed at build time with `--dart-define`:
 /// `--dart-define=GEOAPIFY_API_KEY=your-key`
 /// `--dart-define=GOOGLE_PLACES_API_KEY=your-key`
+/// No real key is stored in the repository.
 class PlacesConfig {
   PlacesConfig._();
 
   /// `true` → Geoapify Places API v2 first, Google Places (New) as fallback.
   /// `false` → Google Places (New) first, Geoapify as fallback.
-  static const bool useGeoapifyPrimary = true;
+  static const bool useGeoapifyPrimary = ApiConfig.useGeoapifyPrimary;
 
-  static const String geoapifyApiKey = String.fromEnvironment(
-    'GEOAPIFY_API_KEY',
-    defaultValue: 'YOUR_GEOAPIFY_API_KEY',
-  );
+  static const String geoapifyApiKey = ApiConfig.geoapifyApiKey;
 
   /// Preserved for the Google Places fallback / callback path. Empty means
   /// the Google fallback is skipped.
-  static const String googlePlacesApiKey = String.fromEnvironment(
-    'GOOGLE_PLACES_API_KEY',
-  );
+  static const String googlePlacesApiKey = ApiConfig.googlePlacesApiKey;
 
   /// True when a key is missing or still the sample placeholder text.
-  static bool isPlaceholderKey(String key) {
-    final trimmed = key.trim();
-    if (trimmed.isEmpty) return true;
-    final upper = trimmed.toUpperCase();
-    return upper == 'YOUR_GEOAPIFY_API_KEY' ||
-        upper == 'YOUR_GOOGLE_PLACES_API_KEY';
-  }
+  static bool isPlaceholderKey(String key) => ApiConfig.isPlaceholderKey(key);
 }
 
 /// A Karachi neighbourhood that can narrow the coffee spot search.
@@ -280,9 +271,8 @@ class GeoapifyCoffeeService implements CoffeePlacesProvider {
     );
 
     try {
-      final response = await _client
-          .get(uri, headers: const {'Accept': 'application/json'})
-          .timeout(_timeout);
+      final response = await _client.get(uri,
+          headers: const {'Accept': 'application/json'}).timeout(_timeout);
 
       dynamic decoded;
       try {
@@ -342,10 +332,10 @@ class GeoapifyCoffeeService implements CoffeePlacesProvider {
       }
     }
     return switch (statusCode) {
-      400 =>
-        'Geoapify rejected the search'
-            '${apiMessage == null ? '.' : ': $apiMessage'}',
-      401 || 403 =>
+      400 => 'Geoapify rejected the search'
+          '${apiMessage == null ? '.' : ': $apiMessage'}',
+      401 ||
+      403 =>
         'Geoapify refused the API key. Check that the key is valid and that '
             'Places API v2 is enabled for it.',
       429 =>
@@ -519,10 +509,10 @@ class GooglePlacesCoffeeService implements CoffeePlacesProvider {
       apiMessage = decoded['error']['message']?.toString();
     }
     return switch (statusCode) {
-      400 =>
-        'Google Places rejected the search'
-            '${apiMessage == null ? '.' : ': $apiMessage'}',
-      401 || 403 =>
+      400 => 'Google Places rejected the search'
+          '${apiMessage == null ? '.' : ': $apiMessage'}',
+      401 ||
+      403 =>
         'Google Places refused the API key. Check that Places API (New) is '
             'enabled for this key.',
       429 => 'Google Places rate limit reached. Try again in a moment.',

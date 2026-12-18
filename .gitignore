@@ -50,3 +50,16 @@ app.*.map.json
 # Local distribution archive
 karachi_coffee_compass.zip
 karachi_coffee_compass.tar.gz
+
+# Local secrets and API keys (never commit these)
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.keystore
+*.jks
+key.properties
+android/key.properties
+ios/Flutter/Secrets.xcconfig

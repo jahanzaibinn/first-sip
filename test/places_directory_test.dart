@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:karachi_coffee_compass/controllers/shop_directory_controller.dart';
 import 'package:karachi_coffee_compass/models/bank_discount_model.dart';
 import 'package:karachi_coffee_compass/models/coffee_shop_model.dart';
+import 'package:karachi_coffee_compass/services/api_config.dart';
 import 'package:karachi_coffee_compass/services/cafes_service.dart';
 import 'package:karachi_coffee_compass/services/discounts_service.dart';
 import 'package:karachi_coffee_compass/services/maps_service.dart';
@@ -355,8 +356,8 @@ void main() {
       expect(floc.latitude, closeTo(24.818757, 1e-6));
       expect(floc.longitude, closeTo(67.039538, 1e-6));
       expect(
-        floc.googleMapsUri,
-        'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
+        Uri.parse(floc.googleMapsUri!).queryParameters['query'],
+        'FLOC, Karachi',
       );
       expect(floc.googlePlaceId, isNull);
       expect(floc.isOpenNow, isNull);
@@ -386,8 +387,8 @@ void main() {
     });
 
     test('rejects non-café features and keeps only valid cafés', () {
-      final features = (_geoapifyPayload['features'] as List)
-          .cast<Map<String, dynamic>>();
+      final features =
+          (_geoapifyPayload['features'] as List).cast<Map<String, dynamic>>();
       final valid = features
           .where(CoffeeShopModel.isValidCafeFeature)
           .map((feature) => feature['properties']['name'])
@@ -453,8 +454,8 @@ void main() {
           GeoapifyCoffeeService(client: _geoapifyClient(), apiKey: 'geo-key');
 
       final northNazimabad = service.buildUri(area: 'North Nazimabad');
-      expect(northNazimabad.queryParameters['filter'],
-          'circle:67.038,24.94,4000');
+      expect(
+          northNazimabad.queryParameters['filter'], 'circle:67.038,24.94,4000');
       expect(northNazimabad.queryParameters['categories'], 'catering.cafe');
       expect(northNazimabad.queryParameters['limit'], '200');
 
@@ -483,7 +484,8 @@ void main() {
       expect(nearby.queryParameters['filter'], 'circle:67.0,24.86,2500');
     });
 
-    test('treats the placeholder key as missing and skips the network', () async {
+    test('treats the placeholder key as missing and skips the network',
+        () async {
       var calls = 0;
       final service = GeoapifyCoffeeService(
         client: MockClient((_) async {
@@ -528,7 +530,8 @@ void main() {
   });
 
   group('PlacesCoffeeService', () {
-    test('posts the search with the API key, strict field mask and default query',
+    test(
+        'posts the search with the API key, strict field mask and default query',
         () async {
       late http.Request captured;
       final client = MockClient((request) async {
@@ -558,7 +561,8 @@ void main() {
     });
 
     test('builds area queries for the Karachi neighbourhood filter', () async {
-      expect(GooglePlacesCoffeeService.buildQuery(), 'specialty coffee Karachi');
+      expect(
+          GooglePlacesCoffeeService.buildQuery(), 'specialty coffee Karachi');
       expect(GooglePlacesCoffeeService.buildQuery(area: 'all'),
           'specialty coffee Karachi');
       expect(GooglePlacesCoffeeService.buildQuery(area: 'Clifton'),
@@ -786,8 +790,8 @@ void main() {
       await controller.selectNeighborhood('dha_clifton');
 
       expect(geoUris, hasLength(2));
-      expect(geoUris.last.queryParameters['filter'],
-          'circle:67.055,24.812,5000');
+      expect(
+          geoUris.last.queryParameters['filter'], 'circle:67.055,24.812,5000');
       expect(geoUris.last.queryParameters['limit'], '200');
       expect(controller.selectedNeighborhood.value, 'dha_clifton');
     });
@@ -836,7 +840,8 @@ void main() {
       final controller = _controller(
         useGeoapifyPrimary: true,
         apiKey: '',
-        geoapifyClient: _geoapifyClient(status: 429, body: {'message': 'quota'}),
+        geoapifyClient:
+            _geoapifyClient(status: 429, body: {'message': 'quota'}),
         googleClient: _placesClient(queries: googleQueries),
         assetLoader: (key) async {
           expect(key, ShopDirectoryController.fallbackCafesAsset);
@@ -901,8 +906,8 @@ void main() {
       await controller.openInGoogleMaps(controller.shops.first);
 
       expect(
-        launched.toString(),
-        'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
+        launched!.queryParameters['query'],
+        'FLOC, Khayaban-e-Ittehad, DHA Phase 5, Karachi, Sindh, Pakistan',
       );
     });
   });
@@ -1207,6 +1212,154 @@ void main() {
       expect(shop.hasCoordinates, isFalse);
       expect(shop.discounts, isEmpty);
       expect(shop.hasGoogleMapsUri, isFalse);
+    });
+  });
+
+  group('API config and coordinate safety', () {
+    test('ApiConfig treats missing and placeholder keys as absent', () {
+      expect(ApiConfig.isPlaceholderKey(''), isTrue);
+      expect(ApiConfig.isPlaceholderKey('   '), isTrue);
+      expect(ApiConfig.isPlaceholderKey('YOUR_GEOAPIFY_API_KEY'), isTrue);
+      expect(ApiConfig.isPlaceholderKey('YOUR_GOOGLE_PLACES_API_KEY'), isTrue);
+      expect(ApiConfig.isPlaceholderKey('real-key-value'), isFalse);
+    });
+
+    test('Geoapify parser fixes a swapped lon/lat pair', () {
+      final shop = CoffeeShopModel.fromGeoapify(const {
+        'type': 'Feature',
+        'properties': {
+          'place_id': 'geo_swapped',
+          'name': 'Swapped Cafe',
+          'categories': ['catering.cafe'],
+          'lat': 67.039538,
+          'lon': 24.818757,
+        },
+      });
+
+      expect(shop, isNotNull);
+      expect(shop!.latitude, closeTo(24.818757, 1e-6));
+      expect(shop.longitude, closeTo(67.039538, 1e-6));
+      expect(shop.hasCoordinates, isTrue);
+    });
+
+    test('Geoapify parser rejects 0,0 defaults and points outside Karachi', () {
+      final zero = CoffeeShopModel.fromGeoapify(const {
+        'type': 'Feature',
+        'properties': {
+          'place_id': 'geo_zero',
+          'name': 'Zero Cafe',
+          'categories': ['catering.cafe'],
+          'lat': 0.0,
+          'lon': 0.0,
+        },
+      });
+      final lahore = CoffeeShopModel.fromGeoapify(const {
+        'type': 'Feature',
+        'properties': {
+          'place_id': 'geo_lahore',
+          'name': 'Lahore Cafe',
+          'categories': ['catering.cafe'],
+          'lat': 31.5204,
+          'lon': 74.3587,
+        },
+      });
+
+      expect(zero, isNull);
+      expect(lahore, isNull);
+    });
+
+    test('curated JSON rejects 0,0 and fixes swapped coordinates', () {
+      final zero = CoffeeShopModel.fromJson(const {
+        'name': 'Zero Cafe',
+        'lat': 0.0,
+        'lng': 0.0,
+        'googleMapsUri':
+            'https://www.google.com/maps/search/?api=1&query=0.0,0.0',
+      });
+      final swapped = CoffeeShopModel.fromJson(const {
+        'name': 'Swapped Curated',
+        'lat': 67.039538,
+        'lng': 24.818757,
+      });
+
+      expect(zero.hasCoordinates, isFalse);
+      expect(zero.googleMapsUri, isNull);
+      expect(swapped.latitude, closeTo(24.818757, 1e-6));
+      expect(swapped.longitude, closeTo(67.039538, 1e-6));
+    });
+
+    test('curated coordinate link is ignored in favour of a name search', () {
+      final shop = CoffeeShopModel.fromJson(const {
+        'name': 'FLOC',
+        'area': 'DHA Phase 5',
+        'lat': 24.818757,
+        'lng': 67.039538,
+        'googleMapsUri':
+            'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
+      }).copyWith(source: 'Curated');
+
+      final uri = MapsService().launchUriFor(shop);
+
+      expect(uri.path, '/maps/search/');
+      expect(uri.queryParameters['query'], 'FLOC, DHA Phase 5, Karachi');
+    });
+
+    test('Google Fallback keeps its canonical link when coordinates are valid',
+        () {
+      final shop = CoffeeShopModel.fromJson(const {
+        'name': 'FLOC',
+        'lat': 24.8187,
+        'lng': 67.0395,
+        'googleMapsUri': 'https://maps.google.com/?cid=123',
+      }).copyWith(source: 'Google Fallback');
+
+      expect(
+        MapsService().launchUriFor(shop).toString(),
+        'https://maps.google.com/?cid=123',
+      );
+    });
+
+    test('live duplicates that match an existing shop are dropped', () async {
+      const duplicatePayload = {
+        'type': 'FeatureCollection',
+        'features': [
+          {
+            'type': 'Feature',
+            'properties': {
+              'place_id': 'dup_1',
+              'name': 'Dup Cafe',
+              'categories': ['catering.cafe'],
+              'lat': 24.86,
+              'lon': 67.02,
+            },
+          },
+          {
+            'type': 'Feature',
+            'properties': {
+              'place_id': 'dup_2',
+              'name': 'Dup Cafe',
+              'categories': ['catering.cafe'],
+              'lat': 24.8601,
+              'lon': 67.0201,
+            },
+          },
+        ],
+      };
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        geoapifyClient: MockClient(
+          (_) async => http.Response(
+            jsonEncode(duplicatePayload),
+            200,
+            headers: const {'content-type': 'application/json'},
+          ),
+        ),
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.shops, hasLength(1));
+      expect(controller.shops.single.name, 'Dup Cafe');
     });
   });
 }
