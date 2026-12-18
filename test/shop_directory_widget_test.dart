@@ -137,15 +137,17 @@ ShopDirectoryController _controller({
   required http.Client googleClient,
   bool useGeoapifyPrimary = true,
   Object curatedBody = const {'shops': []},
+  String geoapifyKey = 'test-geo-key',
+  String googleKey = 'test-google-key',
 }) =>
     ShopDirectoryController(
       geoapifyService: GeoapifyCoffeeService(
         client: geoapifyClient,
-        apiKey: 'test-geo-key',
+        apiKey: geoapifyKey,
       ),
       googleService: GooglePlacesCoffeeService(
         client: googleClient,
-        apiKey: 'test-google-key',
+        apiKey: googleKey,
       ),
       cafesService: CafesService(
         client: MockClient((_) async => _json(curatedBody)),
@@ -303,5 +305,31 @@ void main() {
     expect(find.textContaining('Offline Cache · saved spots'), findsOneWidget);
     expect(find.text('FLOC'), findsOneWidget);
     expect(find.text('Drop Coffee'), findsOneWidget);
+  });
+
+  testWidgets('directory shows a notice when live API keys are missing',
+      (tester) async {
+    _sizePhone(tester);
+
+    final controller = _controller(
+      geoapifyClient: MockClient((_) async => _json({'message': 'no call'}, 500)),
+      googleClient: MockClient((_) async => _json({'error': {}}, 403)),
+      geoapifyKey: '',
+      googleKey: '',
+    );
+    Get.put(controller);
+
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: const Scaffold(body: ShopDirectoryScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Live spots are off'), findsOneWidget);
+    expect(find.textContaining('GEOAPIFY_API_KEY'), findsOneWidget);
+    expect(find.text('Offline Cache'), findsOneWidget);
   });
 }

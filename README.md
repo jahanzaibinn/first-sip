@@ -193,7 +193,9 @@ feed and `--dart-define=COFFEE_MENU_URL=...` for the older
 
 The directory screen renders three states inside one `Obx`: pulsing skeleton
 cards while loading, an error card with a **Retry** button, and the populated
-list. `RefreshIndicator` calls `refreshDirectory()`, keeping the visible list on
+list. When no live provider key is configured, a notice stays above the list
+and tapping **Near me** shows a snackbar with the same message; curated or
+offline spots still load and sort by distance. `RefreshIndicator` calls `refreshDirectory()`, keeping the visible list on
 a failed refresh and reporting the problem in a snackbar.
 
 ### Active bank discount feed

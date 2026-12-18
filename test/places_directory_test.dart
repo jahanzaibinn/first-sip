@@ -1013,6 +1013,22 @@ void main() {
       expect(controller.shops.map((shop) => shop.name), ['FLOC', 'Melbrew']);
     });
 
+    test('shows a missing-key notice when curated spots load without a key',
+        () async {
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        cafesBody: curatedBody,
+        apiKey: '',
+        geoapifyKey: '',
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.activeSource.value, 'Curated');
+      expect(controller.hasLiveApiKey, isFalse);
+      expect(controller.missingKeyMessage.value, contains('GEOAPIFY_API_KEY'));
+    });
+
     test('uses the offline asset when remote curated and live both fail',
         () async {
       final controller = _controller(

@@ -77,6 +77,10 @@ class ShopDirectoryController extends GetxController {
   final RxList<CoffeeShopModel> shops = <CoffeeShopModel>[].obs;
   final RxBool isLoading = false.obs;
   final RxString errorMessage = ''.obs;
+
+  /// User-facing notice when no live provider key is configured. The list can
+  /// still show curated or offline spots, so this stays visible above them.
+  final RxString missingKeyMessage = ''.obs;
   final Rx<DateTime?> lastSyncedAt = Rxn<DateTime>();
 
   /// Which provider supplied the current list: `Geoapify`,
@@ -142,6 +146,9 @@ class ShopDirectoryController extends GetxController {
     final curated = await _cafes.fetchRemoteCafes();
 
     // 2. Geoapify, then 3. Google Places only if Geoapify fails.
+    final hasAnyKey = hasLiveApiKey;
+    missingKeyMessage.value =
+        hasAnyKey ? '' : _missingKeyMessage(_providerOrder().first);
     List<CoffeeShopModel> live = const [];
     String? liveSource;
     String? failure;
@@ -271,6 +278,10 @@ class ShopDirectoryController extends GetxController {
     );
     return km * 1000 <= mergeRadiusMeters;
   }
+
+  /// True when at least one live provider has a usable API key.
+  bool get hasLiveApiKey =>
+      _providerOrder().any((provider) => provider.hasApiKey);
 
   /// Geoapify first when [PlacesConfig.useGeoapifyPrimary] is true; the
   /// Google Places provider is always next so it can act as the fallback.
@@ -421,6 +432,15 @@ class ShopDirectoryController extends GetxController {
 
     userLocation.value = point;
     sortByDistance.value = true;
+
+    // Distances come from curated spots when no live key is set. Tell the user
+    // why live spots are missing instead of failing silently.
+    if (!hasLiveApiKey) {
+      _notify(
+        'Live café key missing',
+        _missingKeyMessage(_providerOrder().first),
+      );
+    }
   }
 
   void toggleOpenNow() => openNowOnly.value = !openNowOnly.value;

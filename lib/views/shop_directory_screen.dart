@@ -234,6 +234,41 @@ class _ShopDirectoryScreenState extends State<ShopDirectoryScreen> {
             ),
           ),
           const SizedBox(height: 8),
+          Obx(() {
+            final notice = controller.missingKeyMessage.value;
+            if (notice.isEmpty) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.almond,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.crema),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.key_off_rounded,
+                      size: 16,
+                      color: AppColors.caramelDeep,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Live spots are off: $notice',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: AppColors.espresso,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
           Expanded(
             child: RefreshIndicator(
               color: AppColors.caramel,

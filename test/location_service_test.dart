@@ -4,6 +4,7 @@ import 'package:karachi_coffee_compass/models/coffee_shop_model.dart';
 import 'package:karachi_coffee_compass/services/discounts_service.dart';
 import 'package:karachi_coffee_compass/services/location_service.dart';
 import 'package:karachi_coffee_compass/services/maps_service.dart';
+import 'package:karachi_coffee_compass/services/places_coffee_service.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -136,6 +137,33 @@ void main() {
       expect(controller.userLocation.value, isNull);
       expect(controller.nearMeActive, isFalse);
       expect(messages.single, contains('Location permission'));
+    });
+
+    test('tells the user when Near me runs without a live API key', () async {
+      final messages = <String>[];
+      final controller = ShopDirectoryController(
+        geoapifyService: GeoapifyCoffeeService(apiKey: ''),
+        googleService: GooglePlacesCoffeeService(apiKey: ''),
+        discountsService: DiscountsService(
+          client: MockClient(
+            (_) async => http.Response('{"discounts": []}', 200),
+          ),
+          remoteUrl: 'https://example.test/active_discounts.json',
+          assetLoader: (_) async => '{"discounts": []}',
+        ),
+        locationService: const _FakeLocationService(
+          LocationResult.success(GeoPoint(24.8130, 67.0300)),
+        ),
+        mapsService: MapsService(launch: (_) async => true),
+        notify: (title, message) => messages.add('$title: $message'),
+      );
+      controller.shops.assignAll([_mazi(), _drop()]);
+
+      await controller.toggleNearMe();
+
+      expect(controller.nearMeActive, isTrue);
+      expect(controller.visibleShops.first.name, 'Drop Coffee');
+      expect(messages.single, contains('GEOAPIFY_API_KEY'));
     });
   });
 
