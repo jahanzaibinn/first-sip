@@ -21,7 +21,7 @@ through the whole gradient.
 | **Home** | Time-aware greeting, hero CTA, three quick actions, horizontally scrolling "Spotlight in Karachi" rail, daily pour card, bean teaser. |
 | **Beans** | Arabica vs Robusta toggle with origin, roast, aroma, taste meters and a fun fact, plus an expandable milk-to-espresso ratio breakdown (Espresso → Cortado → Cappuccino → Latte) and a caffeine comparison. |
 | **Order** | Five chip groups (size/temperature, base, milk, sweetness, flavour) driving a pinned live order-phrase banner with a one-tap copy button, caffeine and calorie estimates. |
-| **Spots** | Live Karachi coffee spots from Geoapify Places API v2 (Google Places API (New) as fallback, bundled list as offline cache): search, **Open now** toggle, neighbourhood chips (DHA, Clifton, North Nazimabad, Bahadurabad, Tipu Sultan, Gulshan) and Near me. Each card shows the area and coordinate tags, live open/closed status, rating, address, a **Google Maps** button, matched active bank card discounts and a small source badge (Geoapify / Google Fallback / Offline Cache). Tap for a full profile; long-press for a quick sheet. |
+| **Spots** | Karachi coffee spots merged from curated JSON (`data/cafes.json`) and Geoapify Places API v2 (Google Places API (New) as fallback, bundled list as offline cache): search, **Open now** toggle, neighbourhood chips (All Karachi, North Nazimabad, DHA / Clifton, Gulshan / Johar, Bahadurabad) and Near me. Each card shows the area and coordinate tags, live open/closed status, rating or Unrated, address, opening hours, website, a **Google Maps** button, matched active bank card discounts and a small source badge (Curated / Geoapify / Google Fallback / Offline Cache). Tap for a full profile; long-press for a quick sheet. |
 | **Brew Lab** | The interactive Coffee Color Lab: step coffee (0–4 tbsp), sugar (0–4 tsp) and milk (0–200 ml) and watch an animated glass fill, blend colour and crema, name the drink and describe the taste. One tap resets the cup. |
 
 The quiz lives on its own route: two questions (taste preference × energy goal) resolve
@@ -83,22 +83,36 @@ controllers own the `Rx` state, and `data/` stays immutable `const` content.
 
 ### Live directory data
 
-`ShopDirectoryController` pulls live Karachi coffee spots from **Geoapify
-Places API v2** first, keeps **Google Places API (New)** as a fallback, and
-joins the list with active bank card discounts. Both providers implement the
+`ShopDirectoryController` loads Karachi coffee spots in this order: the remote
+curated JSON feed, **Geoapify Places API v2**, the **Google Places API (New)**
+fallback, and finally the bundled offline cache. It then joins the list with
+active bank card discounts. Both live providers implement the
 `CoffeePlacesProvider` interface in `lib/services/places_coffee_service.dart`.
 
+- **Curated JSON:** `CafesService` fetches
+  `https://raw.githubusercontent.com/jahanzaibinn/first-sip/main/data/cafes.json`
+  (`CafesService.defaultRemoteUrl`, overridable with `--dart-define=CAFES_URL`).
+  This list always appears and keeps its ratings, PKR menus and matched bank
+  discounts. `assets/data/fallback_cafes.json` is the offline safety cache,
+  used only when the remote feed and live providers all fail or return empty.
+- **Merge and dedupe:** a curated café and a live café match when their
+  normalized lowercase names are equal (punctuation and spaces removed) and
+  their coordinates are within about 150 m. Curated rating, price range and
+  discounts are kept; null `openingHours`, `phone` and `website` are filled
+  from the live match with `copyWith(...)`. Unmatched live cafés are appended.
 - **Provider switch:** `PlacesConfig.useGeoapifyPrimary = true` (default).
   `PlacesConfig.geoapifyApiKey` and `PlacesConfig.googlePlacesApiKey` are
   compile-time constants read from `--dart-define=GEOAPIFY_API_KEY` and
   `--dart-define=GOOGLE_PLACES_API_KEY`. The Geoapify sample placeholder
   `YOUR_GEOAPIFY_API_KEY` counts as "no key".
-- **Geoapify (primary):** `GeoapifyCoffeeService` sends `GET` to
+- **Geoapify (live):** `GeoapifyCoffeeService` sends `GET` to
   `https://api.geoapify.com/v2/places` with `categories=catering.cafe`,
-  `filter=rect:66.90,24.75,67.25,25.05` (Karachi bounding box),
-  `limit=50` and `apiKey`. A neighbourhood chip adds
-  `bias=proximity:<lon>,<lat>`; callers can pass a centre and `radiusMeters` to
-  use `filter=circle:<lon>,<lat>,<m>` instead.
+  `limit=200` and `apiKey`. `All Karachi` uses
+  `filter=rect:66.90,24.75,67.25,25.05`; a neighbourhood chip uses its own
+  circle filter: North Nazimabad `circle:67.038,24.94,4000`, DHA / Clifton
+  `circle:67.055,24.812,5000`, Gulshan / Johar `circle:67.098,24.918,4500`,
+  Bahadurabad `circle:67.071,24.878,3500`. Callers can also pass a centre and
+  `radiusMeters` directly.
   `CoffeeShopModel.isValidCafeFeature` rejects every feature that is not a
   café before parsing: the name must be present, and `properties.categories`
   must contain `catering.cafe`, `catering.cafe.coffee_shop` or

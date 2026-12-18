@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-28T09:00:00Z",
+  "updatedAt": "2026-12-18T09:00:00Z",
   "currency": "PKR",
   "shops": [
     {
@@ -7,27 +7,29 @@
       "name": "FLOC",
       "area": "DHA Phase 5",
       "tagline": "For the Love of Coffee",
-      "description": "The address that turned Karachi onto single-origin coffee. Expect rotating Ethiopian and Colombian beans, hand-poured V60s and a bar team happy to talk you through tasting notes.",
+      "description": "The address that turned Karachi onto single-origin coffee. Rotating Ethiopian and Colombian beans, hand-poured V60s and a bar team happy to talk tasting notes.",
       "vibeTag": "Quiet · Plant-filled · Laptop friendly",
       "openingHours": "8:00 AM – 12:00 AM (daily)",
       "rating": 4.7,
+      "website": "https://floc.pk",
+      "phone": "+92 21 3530 0000",
       "categories": ["specialty", "workspace"],
       "signatureDrinks": ["V60 Pour Over", "Ethiopian Single Origin", "Flat White"],
       "mustTry": ["Ethiopian V60", "Cardamom Bun", "Iced Filter"],
       "addressHint": "Khayaban-e-Ittehad, DHA Phase 5",
       "lat": 24.818757,
       "lng": 67.039538,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.818757,67.039538",
       "badges": ["Specialty Pour Over", "Single Origin"],
       "menu": [
         {"name": "Flat White", "price": 750, "note": "Medium-dark house blend"},
         {"name": "V60 Pour Over", "price": 950, "note": "Rotating single origin"},
-        {"name": "Ethiopian Filter", "price": 1100, "note": "Floral, light roast"},
         {"name": "Iced Filter", "price": 1200, "note": "Double strength over ice"}
       ]
     },
     {
-      "id": "drop",
-      "name": "Drop Coffee",
+      "id": "drop-bar",
+      "name": "Drop Coffee Bar",
       "area": "Clifton",
       "tagline": "Minimalist specialty espresso",
       "description": "A tiny, white-walled espresso bar obsessed with consistency. Premium Arabica, dialled-in flat whites and a short menu that never misses.",
@@ -40,12 +42,59 @@
       "addressHint": "Off Main Clifton Road, Clifton Block 4",
       "lat": 24.8102,
       "lng": 67.032,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.8102,67.032",
       "badges": ["Premium Arabica", "Espresso Bar"],
       "menu": [
         {"name": "Cortado", "price": 800, "note": "50/50 espresso and milk"},
         {"name": "Flat White", "price": 950},
         {"name": "Iced Latte", "price": 1100, "note": "Double shot, oat milk optional"},
         {"name": "Cold Brew", "price": 1300, "note": "18-hour steep"}
+      ]
+    },
+    {
+      "id": "drop-nn",
+      "name": "Drop Coffee - North Nazimabad",
+      "area": "North Nazimabad",
+      "tagline": "Neighbourhood specialty bar",
+      "description": "Drop Coffee's North Nazimabad branch brings the same dialled-in espresso and cold brew to Block H, with a small sit-in area and takeaway window.",
+      "vibeTag": "Neighbourhood · Calm · Takeaway friendly",
+      "openingHours": "10:00 AM – 1:00 AM (daily)",
+      "rating": 4.5,
+      "categories": ["specialty", "late_night"],
+      "signatureDrinks": ["Flat White", "Cold Brew", "Cortado"],
+      "mustTry": ["Flat White", "Cold Brew"],
+      "addressHint": "Block H, North Nazimabad",
+      "lat": 24.9425,
+      "lng": 67.045,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.9425,67.045",
+      "badges": ["North Karachi", "Late Night"],
+      "menu": [
+        {"name": "Cortado", "price": 800},
+        {"name": "Flat White", "price": 950},
+        {"name": "Cold Brew", "price": 1200}
+      ]
+    },
+    {
+      "id": "melbrew",
+      "name": "Melbrew",
+      "area": "North Nazimabad",
+      "tagline": "North Karachi coffee house",
+      "description": "A cosy North Nazimabad coffee house known for smooth lattes, iced coffees and a relaxed seating area for friends and laptop work.",
+      "vibeTag": "Cosy · Group friendly · Laptop friendly",
+      "openingHours": "11:00 AM – 1:00 AM (daily)",
+      "rating": 4.4,
+      "categories": ["specialty", "workspace"],
+      "signatureDrinks": ["Spanish Latte", "Iced Caramel Latte", "Cappuccino"],
+      "mustTry": ["Spanish Latte", "Iced Caramel Latte", "Chocolate Cake"],
+      "addressHint": "Block J, North Nazimabad",
+      "lat": 24.9395,
+      "lng": 67.036,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.9395,67.036",
+      "badges": ["North Karachi", "Dessert Pairing"],
+      "menu": [
+        {"name": "Cappuccino", "price": 650},
+        {"name": "Spanish Latte", "price": 950},
+        {"name": "Iced Caramel Latte", "price": 1050}
       ]
     },
     {
@@ -63,6 +112,7 @@
       "addressHint": "Shahbaz Commercial Area, DHA Phase 6",
       "lat": 24.8077,
       "lng": 67.061,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.8077,67.061",
       "badges": ["Specialty Espresso", "Balanced Syrups"],
       "menu": [
         {"name": "Double Espresso", "price": 850},
@@ -86,6 +136,7 @@
       "addressHint": "Main Ittehad Commercial, DHA Phase 8",
       "lat": 24.81123,
       "lng": 67.08111,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.81123,67.08111",
       "badges": ["24/7 Spot", "Custom Roast"],
       "menu": [
         {"name": "Iced Americano", "price": 800},
@@ -99,7 +150,7 @@
       "name": "Mazi Specialty Coffee",
       "area": "North Nazimabad",
       "tagline": "North Karachi's specialty hub",
-      "description": "The shop that put North Karachi on the specialty map. Friendly, unpretentious and serious about brew ratios, with a menu built for first-timers and regulars alike.",
+      "description": "The shop that put North Karachi on the specialty map. Friendly and unpretentious, with a menu built for first-timers and regulars alike.",
       "vibeTag": "Neighbourhood · Friendly · Family friendly",
       "openingHours": "11:00 AM – 1:00 AM (daily)",
       "rating": 4.5,
@@ -109,6 +160,7 @@
       "addressHint": "Block H, North Nazimabad",
       "lat": 24.9401,
       "lng": 67.0507,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.9401,67.0507",
       "badges": ["North Karachi", "Value Pours"],
       "menu": [
         {"name": "Cappuccino", "price": 650},
@@ -117,9 +169,32 @@
       ]
     },
     {
+      "id": "loop",
+      "name": "Loop",
+      "area": "Gulshan-e-Iqbal",
+      "tagline": "Gulshan's coffee hangout",
+      "description": "A bright Gulshan cafe for coffee, cold drinks and long conversations. Good plug points and a menu that suits groups.",
+      "vibeTag": "Bright · Group friendly · Laptop friendly",
+      "openingHours": "11:00 AM – 1:00 AM (daily)",
+      "rating": 4.5,
+      "categories": ["specialty", "workspace"],
+      "signatureDrinks": ["Iced Latte", "Americano", "Caramel Macchiato"],
+      "mustTry": ["Iced Latte", "Caramel Macchiato"],
+      "addressHint": "Main University Road, Gulshan-e-Iqbal",
+      "lat": 24.9205,
+      "lng": 67.095,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.9205,67.095",
+      "badges": ["Gulshan", "Work Benches"],
+      "menu": [
+        {"name": "Americano", "price": 600},
+        {"name": "Iced Latte", "price": 900},
+        {"name": "Caramel Macchiato", "price": 1000}
+      ]
+    },
+    {
       "id": "wagera",
       "name": "Coffee Wagera",
-      "area": "Multiple Locations",
+      "area": "Bahadurabad",
       "tagline": "Student and freelancer HQ",
       "description": "Strong, affordable cold brews and long workbenches across the city. The most reliable place to camp with a laptop, a charger and a refill without hurting your wallet.",
       "vibeTag": "Casual · Group friendly · Plug points everywhere",
@@ -128,14 +203,38 @@
       "categories": ["workspace", "budget", "late_night"],
       "signatureDrinks": ["Iced Cold Brew", "Caramel Latte", "Mocha"],
       "mustTry": ["Cold Brew", "Caramel Latte", "Cheesecake"],
-      "addressHint": "Branches in Clifton, Gulshan & Bahadurabad",
-      "lat": 24.91809,
-      "lng": 67.09735,
+      "addressHint": "Bahadurabad, near Tipu Sultan Road",
+      "lat": 24.879,
+      "lng": 67.07,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.879,67.07",
       "badges": ["Budget Friendly", "Work Benches"],
       "menu": [
         {"name": "Iced Cold Brew", "price": 500, "note": "Bottomless refills after 8 PM"},
         {"name": "Caramel Latte", "price": 850},
         {"name": "Mocha", "price": 900}
+      ]
+    },
+    {
+      "id": "cbtl",
+      "name": "CBTL",
+      "area": "Clifton",
+      "tagline": "The Coffee Bean & Tea Leaf",
+      "description": "The international coffee and tea house with a steady menu of lattes, iced blended drinks and desserts in Clifton.",
+      "vibeTag": "Relaxed · Family friendly · Desserts",
+      "openingHours": "10:00 AM – 12:00 AM (daily)",
+      "rating": 4.2,
+      "categories": ["specialty"],
+      "signatureDrinks": ["Cafe Latte", "Caramel Ice Blended", "Matcha Latte"],
+      "mustTry": ["Caramel Ice Blended", "Cafe Latte"],
+      "addressHint": "Clifton Block 5, Karachi",
+      "lat": 24.813,
+      "lng": 67.03,
+      "googleMapsUri": "https://www.google.com/maps/search/?api=1&query=24.813,67.03",
+      "badges": ["International Chain", "Desserts"],
+      "menu": [
+        {"name": "Cafe Latte", "price": 850},
+        {"name": "Caramel Ice Blended", "price": 1150},
+        {"name": "Matcha Latte", "price": 1000}
       ]
     }
   ]

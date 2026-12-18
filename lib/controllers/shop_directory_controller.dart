@@ -1,33 +1,35 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:get/get.dart';
 
 import '../models/bank_discount_model.dart';
 import '../models/coffee_shop_model.dart';
 import '../routes/app_routes.dart';
+import '../services/cafes_service.dart';
 import '../services/discounts_service.dart';
 import '../services/location_service.dart';
 import '../services/maps_service.dart';
 import '../services/places_coffee_service.dart';
 
-/// Loads live Karachi coffee spots, joins each spot with the active bank
-/// card discounts feed, and exposes the result reactively for the Spots tab.
+/// Loads Karachi coffee spots, joins each spot with the active bank card
+/// discounts feed, and exposes the result reactively for the Spots tab.
 ///
-/// Provider order comes from [PlacesConfig.useGeoapifyPrimary]: Geoapify
-/// Places API v2 first, then Google Places API (New) as a fallback when a
-/// Google key is present. If Geoapify fails (timeout, non-200, quota, empty
-/// result) or no key is set, the controller tries the next provider.
-///
-/// When every provider fails (offline, bad keys) the bundled
-/// `assets/data/fallback_cafes.json` list is shown instead, still joined with
-/// the discounts feed.
+/// Load order on first load and pull-to-refresh:
+/// 1. Remote curated JSON (`data/cafes.json` on GitHub raw) so key Karachi
+///    branches always appear with accurate ratings, PKR prices and offers.
+/// 2. Geoapify Places API v2 (selected neighbourhood circle, or the Karachi
+///    bounding box with `limit=200`) to discover more cafés and enrich
+///    missing hours, phone or website on curated matches.
+/// 3. Google Places API (New) fallback, only when Geoapify fails and a
+///    Google key is configured.
+/// 4. Bundled `assets/data/fallback_cafes.json` offline safety cache, only
+///    when the remote requests fail or return nothing.
 class ShopDirectoryController extends GetxController {
   ShopDirectoryController({
     CoffeePlacesProvider? geoapifyService,
     CoffeePlacesProvider? googleService,
+    CafesService? cafesService,
     bool useGeoapifyPrimary = PlacesConfig.useGeoapifyPrimary,
     DiscountsService? discountsService,
     Future<String> Function(String key)? assetLoader,
@@ -37,21 +39,21 @@ class ShopDirectoryController extends GetxController {
     DateTime Function()? clock,
   })  : _geoapify = geoapifyService ?? GeoapifyCoffeeService(),
         _google = googleService ?? GooglePlacesCoffeeService(),
+        _cafes = cafesService ?? CafesService(assetLoader: assetLoader),
         _preferGeoapify = useGeoapifyPrimary,
         _discounts = discountsService ?? DiscountsService(),
-        _assetLoader = assetLoader ?? rootBundle.loadString,
         _location = locationService ?? const LocationService(),
         _maps = mapsService ?? MapsService.instance,
         _notify = notify ?? _showSnack,
         _clock = clock ?? DateTime.now;
 
-  static const String fallbackCafesAsset = 'assets/data/fallback_cafes.json';
+  static const String fallbackCafesAsset = CafesService.offlineAsset;
 
   final CoffeePlacesProvider _geoapify;
   final CoffeePlacesProvider _google;
+  final CafesService _cafes;
   final bool _preferGeoapify;
   final DiscountsService _discounts;
-  final Future<String> Function(String key) _assetLoader;
   final LocationService _location;
   final MapsService _maps;
 
@@ -86,6 +88,9 @@ class ShopDirectoryController extends GetxController {
   final RxString neighborhood = ''.obs; // '' (or 'all') = all Karachi
   final RxString searchQuery = ''.obs;
 
+  /// Name used by the UI to read the active neighbourhood chip.
+  RxString get selectedNeighborhood => neighborhood;
+
   /// True while the list comes from the bundled fallback instead of a live
   /// provider.
   final RxBool usingFallback = false.obs;
@@ -117,9 +122,9 @@ class ShopDirectoryController extends GetxController {
     fetchDynamicShops();
   }
 
-  /// Pulls live coffee spots from the provider chain (Geoapify first, Google
-  /// Places fallback next, bundled list last) and joins them with the active
-  /// bank discounts.
+  /// Pulls the curated café list, live café providers and the offline cache
+  /// in the documented order, merges and deduplicates them, then joins the
+  /// active bank discounts.
   ///
   /// [showLoader] is false for pull-to-refresh, where [RefreshIndicator] owns
   /// the spinner; a failed refresh keeps the existing list and surfaces a
@@ -133,8 +138,12 @@ class ShopDirectoryController extends GetxController {
     final hadShops = shops.isNotEmpty;
     final discountsFuture = _discounts.fetchActiveDiscounts(today: today);
 
-    List<CoffeeShopModel>? next;
-    String? nextSource;
+    // 1. Remote curated JSON (never throws; empty when offline).
+    final curated = await _cafes.fetchRemoteCafes();
+
+    // 2. Geoapify, then 3. Google Places only if Geoapify fails.
+    List<CoffeeShopModel> live = const [];
+    String? liveSource;
     String? failure;
 
     for (final provider in _providerOrder()) {
@@ -147,8 +156,8 @@ class ShopDirectoryController extends GetxController {
           area: selectedArea?.queryArea,
         );
         if (result.isNotEmpty) {
-          next = result;
-          nextSource = provider.sourceLabel;
+          live = result;
+          liveSource = provider.sourceLabel;
           break;
         }
         failure ??= '${provider.sourceLabel} returned no coffee spots.';
@@ -162,17 +171,24 @@ class ShopDirectoryController extends GetxController {
 
     final discounts = await discountsFuture;
 
-    if (next == null) {
-      // Every live provider failed: use the bundled list.
-      try {
-        final raw = await _assetLoader(fallbackCafesAsset);
-        final saved = _parseFallback(raw);
-        if (saved.isNotEmpty) {
-          next = saved;
-          nextSource = PlacesSource.offlineCache;
-        }
-      } catch (_) {
-        // Keep the provider failure message below.
+    List<CoffeeShopModel>? next;
+    String? nextSource;
+    final merged = _mergeCurated(curated, live);
+    if (merged.isNotEmpty) {
+      next = merged;
+      if (curated.isNotEmpty) {
+        nextSource = liveSource == null
+            ? CafesService.curatedSource
+            : '${CafesService.curatedSource} + $liveSource';
+      } else {
+        nextSource = liveSource;
+      }
+    } else {
+      // 4. Offline safety cache when remote requests fail or return nothing.
+      final saved = await _cafes.fetchOfflineCafes();
+      if (saved.isNotEmpty) {
+        next = saved;
+        nextSource = PlacesSource.offlineCache;
       }
     }
 
@@ -198,6 +214,60 @@ class ShopDirectoryController extends GetxController {
     isLoading.value = false;
   }
 
+  /// Joins curated cafés with live cafés.
+  ///
+  /// Curated spots come first and keep their rating, PKR menu and offers.
+  /// A live café matches a curated one when the normalized lowercase names are
+  /// equal (punctuation and spaces removed) and the pins are within about
+  /// 150 m. Missing hours, phone and website are filled from the match.
+  /// Unmatched live cafés are appended.
+  static List<CoffeeShopModel> _mergeCurated(
+    List<CoffeeShopModel> curated,
+    List<CoffeeShopModel> live,
+  ) {
+    final merged = <CoffeeShopModel>[];
+    final usedLive = <int>{};
+    for (final base in curated) {
+      var result = base;
+      for (var i = 0; i < live.length; i++) {
+        if (usedLive.contains(i)) continue;
+        final candidate = live[i];
+        if (!sameShop(base, candidate)) continue;
+        usedLive.add(i);
+        result = result.copyWith(
+          openingHours: result.openingHours ?? candidate.openingHours,
+          phone: result.phone ?? candidate.phone,
+          website: result.website ?? candidate.website,
+        );
+        break;
+      }
+      merged.add(result);
+    }
+    for (var i = 0; i < live.length; i++) {
+      if (usedLive.contains(i)) continue;
+      merged.add(live[i]);
+    }
+    return merged;
+  }
+
+  /// Match radius for the curated/live dedupe, in metres.
+  static const double mergeRadiusMeters = 150;
+
+  /// Normalized name: lowercase, with punctuation and spaces removed.
+  static String normalizeShopName(String name) =>
+      name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  /// True when two shops share a normalized name and sit within about 150 m.
+  static bool sameShop(CoffeeShopModel a, CoffeeShopModel b) {
+    if (normalizeShopName(a.name) != normalizeShopName(b.name)) return false;
+    if (!a.hasCoordinates || !b.hasCoordinates) return false;
+    final km = LocationService.distanceKm(
+      GeoPoint(a.latitude!, a.longitude!),
+      GeoPoint(b.latitude!, b.longitude!),
+    );
+    return km * 1000 <= mergeRadiusMeters;
+  }
+
   /// Geoapify first when [PlacesConfig.useGeoapifyPrimary] is true; the
   /// Google Places provider is always next so it can act as the fallback.
   List<CoffeePlacesProvider> _providerOrder() => _preferGeoapify
@@ -216,26 +286,6 @@ class ShopDirectoryController extends GetxController {
   Future<void> refreshDirectory() => fetchDynamicShops(showLoader: false);
 
   void retry() => fetchDynamicShops();
-
-  List<CoffeeShopModel> _parseFallback(String raw) {
-    final dynamic decoded = jsonDecode(raw);
-    final List<dynamic> entries;
-    if (decoded is List) {
-      entries = decoded;
-    } else if (decoded is Map && decoded['shops'] is List) {
-      entries = decoded['shops'] as List;
-    } else {
-      return const [];
-    }
-
-    final result = <CoffeeShopModel>[];
-    for (final entry in entries) {
-      if (entry is! Map) continue;
-      final shop = CoffeeShopModel.fromJson(Map<String, dynamic>.from(entry));
-      if (shop.name.isNotEmpty) result.add(shop);
-    }
-    return result;
-  }
 
   /// Joins offers to shops: `places.id` first, then normalized café name when
   /// the scraper could not resolve a Places id.
@@ -431,6 +481,7 @@ class ShopDirectoryController extends GetxController {
   void onClose() {
     _geoapify.dispose();
     _google.dispose();
+    _cafes.dispose();
     _discounts.dispose();
     super.onClose();
   }

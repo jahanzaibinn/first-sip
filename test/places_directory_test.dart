@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:karachi_coffee_compass/controllers/shop_directory_controller.dart';
 import 'package:karachi_coffee_compass/models/bank_discount_model.dart';
 import 'package:karachi_coffee_compass/models/coffee_shop_model.dart';
+import 'package:karachi_coffee_compass/services/cafes_service.dart';
 import 'package:karachi_coffee_compass/services/discounts_service.dart';
 import 'package:karachi_coffee_compass/services/maps_service.dart';
 import 'package:karachi_coffee_compass/services/places_coffee_service.dart';
@@ -267,6 +268,8 @@ MockClient _discountsClient(Object body, {int status = 200}) => MockClient(
 ShopDirectoryController _controller({
   http.Client? googleClient,
   http.Client? geoapifyClient,
+  http.Client? cafesClient,
+  Object cafesBody = const {'shops': []},
   bool useGeoapifyPrimary = false,
   http.Client? discountsClient,
   Future<String> Function(String key)? assetLoader,
@@ -287,6 +290,12 @@ ShopDirectoryController _controller({
       client: googleClient ?? _placesClient(),
       apiKey: apiKey,
       timeout: const Duration(seconds: 2),
+    ),
+    cafesService: CafesService(
+      client: cafesClient ?? _discountsClient(cafesBody),
+      remoteUrl: 'https://example.test/cafes.json',
+      timeout: const Duration(seconds: 2),
+      assetLoader: assetLoader ?? (_) async => throw Exception('no asset'),
     ),
     useGeoapifyPrimary: useGeoapifyPrimary,
     discountsService: DiscountsService(
@@ -317,7 +326,7 @@ void main() {
       expect(uri.toString(), startsWith('https://api.geoapify.com/v2/places'));
       expect(uri.queryParameters['categories'], 'catering.cafe');
       expect(uri.queryParameters['filter'], 'rect:66.90,24.75,67.25,25.05');
-      expect(uri.queryParameters['limit'], '50');
+      expect(uri.queryParameters['limit'], '200');
       expect(uri.queryParameters['apiKey'], 'geo-key');
       expect(uri.queryParameters['bias'], isNull);
 
@@ -438,14 +447,33 @@ void main() {
       expect(curated.source, 'Geoapify');
     });
 
-    test('biases toward a neighbourhood chip and supports circle search', () {
+    test('uses a neighbourhood circle filter and keeps the strict categories',
+        () {
       final service =
           GeoapifyCoffeeService(client: _geoapifyClient(), apiKey: 'geo-key');
 
-      final clifton = service.buildUri(area: 'Clifton');
-      expect(clifton.queryParameters['filter'],
-          'rect:66.90,24.75,67.25,25.05');
-      expect(clifton.queryParameters['bias'], 'proximity:67.03,24.813');
+      final northNazimabad = service.buildUri(area: 'North Nazimabad');
+      expect(northNazimabad.queryParameters['filter'],
+          'circle:67.038,24.94,4000');
+      expect(northNazimabad.queryParameters['categories'], 'catering.cafe');
+      expect(northNazimabad.queryParameters['limit'], '200');
+
+      expect(
+        service.buildUri(area: 'Gulshan / Johar').queryParameters['filter'],
+        'circle:67.098,24.918,4500',
+      );
+      expect(
+        service.buildUri(area: 'Bahadurabad').queryParameters['filter'],
+        'circle:67.071,24.878,3500',
+      );
+      expect(
+        service.buildUri(area: 'DHA / Clifton').queryParameters['filter'],
+        'circle:67.055,24.812,5000',
+      );
+
+      final all = service.buildUri(area: 'All Karachi');
+      expect(all.queryParameters['filter'], 'rect:66.90,24.75,67.25,25.05');
+      expect(all.queryParameters['limit'], '200');
 
       final nearby = service.buildUri(
         latitude: 24.86,
@@ -453,7 +481,6 @@ void main() {
         radiusMeters: 2500,
       );
       expect(nearby.queryParameters['filter'], 'circle:67.0,24.86,2500');
-      expect(nearby.queryParameters['bias'], isNull);
     });
 
     test('treats the placeholder key as missing and skips the network', () async {
@@ -756,12 +783,13 @@ void main() {
       );
 
       await controller.fetchDynamicShops();
-      await controller.selectNeighborhood('clifton');
+      await controller.selectNeighborhood('dha_clifton');
 
       expect(geoUris, hasLength(2));
-      expect(geoUris.last.queryParameters['bias'], 'proximity:67.03,24.813');
       expect(geoUris.last.queryParameters['filter'],
-          'rect:66.90,24.75,67.25,25.05');
+          'circle:67.055,24.812,5000');
+      expect(geoUris.last.queryParameters['limit'], '200');
+      expect(controller.selectedNeighborhood.value, 'dha_clifton');
     });
 
     test('falls back to Google Places when Geoapify returns an error',
@@ -879,6 +907,128 @@ void main() {
     });
   });
 
+  group('Curated JSON + Geoapify merge pipeline', () {
+    const curatedBody = {
+      'shops': [
+        {
+          'id': 'curated-floc',
+          'name': 'FLOC',
+          'area': 'DHA Phase 5',
+          'addressHint': 'Khayaban-e-Ittehad, DHA Phase 5',
+          'rating': 4.7,
+          'priceRange': 'PKR 750 – 1,200',
+          'lat': 24.818757,
+          'lng': 67.039538,
+        },
+        {
+          'id': 'curated-melbrew',
+          'name': 'Melbrew',
+          'area': 'North Nazimabad',
+          'addressHint': 'Block J, North Nazimabad',
+          'rating': 4.4,
+          'lat': 24.9395,
+          'lng': 67.036,
+        },
+      ],
+    };
+
+    test('merges curated and Geoapify spots, keeping curated fields', () async {
+      final geoUris = <Uri>[];
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        cafesBody: curatedBody,
+        geoapifyClient: _geoapifyClient(uris: geoUris),
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.hasError, isFalse);
+      expect(controller.activeSource.value, 'Curated + Geoapify');
+      expect(geoUris.single.queryParameters['limit'], '200');
+      // 2 curated + 2 unmatched Geoapify cafés; the duplicate FLOC is merged.
+      expect(controller.shops.map((shop) => shop.name).toList(), [
+        'FLOC',
+        'Melbrew',
+        'Esquires Coffee',
+        'Raw Tag Cafe',
+      ]);
+
+      final floc = controller.shops.firstWhere((shop) => shop.name == 'FLOC');
+      // Curated rating and price stay; missing hours/website/phone are filled
+      // from the matching Geoapify feature (same name, same pin).
+      expect(floc.rating, 4.7);
+      expect(floc.priceRange, 'PKR 750 – 1,200');
+      expect(floc.openingHours, 'Mo-Su 08:00-24:00');
+      expect(floc.website, 'https://floc.example.com');
+      expect(floc.phone, '+92 21 111 222 333');
+      expect(floc.source, 'Curated');
+      // Discounts still join by name after the merge.
+      expect(floc.discounts.map((offer) => offer.bank), ['HBL']);
+    });
+
+    test('does not merge same-named cafés that are far apart', () {
+      final a = CoffeeShopModel.fromJson(const {
+        'name': 'Drop Coffee',
+        'lat': 24.8102,
+        'lng': 67.032,
+      });
+      final near = CoffeeShopModel.fromJson(const {
+        'name': 'DROP COFFEE!',
+        'lat': 24.8105,
+        'lng': 67.0324,
+      });
+      final far = CoffeeShopModel.fromJson(const {
+        'name': 'Drop Coffee',
+        'lat': 24.9425,
+        'lng': 67.045,
+      });
+
+      expect(ShopDirectoryController.sameShop(a, near), isTrue);
+      expect(ShopDirectoryController.sameShop(a, far), isFalse);
+      expect(
+        ShopDirectoryController.normalizeShopName('Drop Coffee - North!'),
+        'dropcoffeenorth',
+      );
+    });
+
+    test('serves curated cafés when Geoapify fails and no Google key is set',
+        () async {
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        cafesBody: curatedBody,
+        apiKey: '',
+        geoapifyClient: _geoapifyClient(status: 500, body: {'message': 'down'}),
+        assetLoader: (_) async => throw Exception('no asset'),
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.activeSource.value, 'Curated');
+      expect(controller.usingFallback.value, isFalse);
+      expect(controller.shops.map((shop) => shop.name), ['FLOC', 'Melbrew']);
+    });
+
+    test('uses the offline asset when remote curated and live both fail',
+        () async {
+      final controller = _controller(
+        useGeoapifyPrimary: true,
+        apiKey: '',
+        cafesClient: _discountsClient('offline', status: 503),
+        geoapifyClient: _geoapifyClient(status: 500, body: {'message': 'down'}),
+        assetLoader: (key) async {
+          expect(key, 'assets/data/fallback_cafes.json');
+          return jsonEncode(_fallbackCafes);
+        },
+      );
+
+      await controller.fetchDynamicShops();
+
+      expect(controller.activeSource.value, 'Offline Cache');
+      expect(controller.usingFallback.value, isTrue);
+      expect(controller.shops, hasLength(2));
+    });
+  });
+
   group('ShopDirectoryController with Places', () {
     test('loads Places spots and joins discounts by place id and café name',
         () async {
@@ -919,9 +1069,10 @@ void main() {
           ['Esquires Coffee']);
       controller.clearSearch();
 
-      controller.neighborhood.value = 'clifton';
+      // The DHA / Clifton chip covers both DHA and Clifton addresses.
+      controller.neighborhood.value = 'dha_clifton';
       expect(controller.visibleShops.map((shop) => shop.name),
-          ['Esquires Coffee']);
+          ['FLOC', 'Esquires Coffee']);
 
       controller.resetFilters();
       expect(controller.visibleShops, hasLength(2));
@@ -933,14 +1084,14 @@ void main() {
           _controller(googleClient: _placesClient(queries: queries));
 
       await controller.fetchDynamicShops();
-      await controller.selectNeighborhood('clifton');
-      await controller.selectNeighborhood('gulshan');
+      await controller.selectNeighborhood('dha_clifton');
+      await controller.selectNeighborhood('gulshan_johar');
       await controller.selectNeighborhood('all');
 
       expect(queries, [
         'specialty coffee Karachi',
-        'specialty coffee Clifton Karachi',
-        'specialty coffee Gulshan Karachi',
+        'specialty coffee DHA / Clifton Karachi',
+        'specialty coffee Gulshan / Johar Karachi',
         'specialty coffee Karachi',
       ]);
       expect(controller.activeSource.value, 'Google Fallback');

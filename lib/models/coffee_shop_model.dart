@@ -218,6 +218,7 @@ class CoffeeShopModel {
     String? openingHours,
     String? website,
     String? phone,
+    String? source,
   }) {
     return CoffeeShopModel(
       id: id,
@@ -241,7 +242,7 @@ class CoffeeShopModel {
       isOpenNow: isOpenNow,
       website: website ?? this.website,
       phone: phone ?? this.phone,
-      source: source,
+      source: source ?? this.source,
       discounts: discounts,
       fallbackPriceRange: _fallbackPriceRange,
     );

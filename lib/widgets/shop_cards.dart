@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/bank_discount_model.dart';
 import '../models/coffee_shop_model.dart';
@@ -404,6 +405,59 @@ class DirectoryShopCard extends StatelessWidget {
               ),
             ],
           ),
+          if ((shop.openingHours ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.schedule_rounded,
+                  size: 13,
+                  color: AppColors.mutedGray,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    shop.openingHours!.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if ((shop.website ?? '').trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(
+                  Icons.language_rounded,
+                  size: 13,
+                  color: AppColors.caramelDeep,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: InkWell(
+                    onTap: () => launchUrl(
+                      Uri.parse(shop.website!.trim()),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    child: Text(
+                      shop.website!.trim(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: AppColors.caramelDeep,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (visibleOffers.isNotEmpty) ...[
             const SizedBox(height: 10),
             Wrap(

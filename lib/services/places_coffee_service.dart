@@ -46,6 +46,10 @@ class PlacesConfig {
 }
 
 /// A Karachi neighbourhood that can narrow the coffee spot search.
+///
+/// Each neighbourhood chip maps to a Geoapify circle filter
+/// (`circle:<lon>,<lat>,<radiusMeters>`) so spots outside Saddar, Clifton
+/// and DHA are not cut off.
 class PlaceArea {
   const PlaceArea({
     required this.id,
@@ -53,6 +57,7 @@ class PlaceArea {
     required this.matchTerms,
     this.latitude,
     this.longitude,
+    this.radiusMeters = 0,
   });
 
   final String id;
@@ -61,9 +66,10 @@ class PlaceArea {
   /// Area name sent inside the Google Places `textQuery`, e.g. `Clifton`.
   String get queryArea => label;
 
-  /// Approximate centre, used by Geoapify to bias results toward this area.
+  /// Circle centre and radius used by Geoapify's `filter=circle:` query.
   final double? latitude;
   final double? longitude;
+  final double radiusMeters;
 
   bool get hasCenter => latitude != null && longitude != null;
 
@@ -88,54 +94,45 @@ class PlaceArea {
     return null;
   }
 
-  /// Neighbourhood chips shown above the directory. `all` is the default.
+  /// Neighbourhood chips shown above the directory. `all` is the default and
+  /// uses the Karachi bounding box.
   static const List<PlaceArea> areas = [
-    PlaceArea(id: 'all', label: 'All areas', matchTerms: []),
-    PlaceArea(
-      id: 'dha',
-      label: 'DHA',
-      matchTerms: ['dha', 'defence'],
-      latitude: 24.8000,
-      longitude: 67.0650,
-    ),
-    PlaceArea(
-      id: 'clifton',
-      label: 'Clifton',
-      matchTerms: ['clifton'],
-      latitude: 24.8130,
-      longitude: 67.0300,
-    ),
+    PlaceArea(id: 'all', label: 'All Karachi', matchTerms: []),
     PlaceArea(
       id: 'north_nazimabad',
       label: 'North Nazimabad',
-      matchTerms: ['north nazimabad'],
-      latitude: 24.9420,
-      longitude: 67.0326,
+      matchTerms: ['north nazimabad', 'nazimabad'],
+      latitude: 24.940,
+      longitude: 67.038,
+      radiusMeters: 4000,
+    ),
+    PlaceArea(
+      id: 'dha_clifton',
+      label: 'DHA / Clifton',
+      matchTerms: ['dha', 'defence', 'clifton'],
+      latitude: 24.812,
+      longitude: 67.055,
+      radiusMeters: 5000,
+    ),
+    PlaceArea(
+      id: 'gulshan_johar',
+      label: 'Gulshan / Johar',
+      matchTerms: ['gulshan', 'johar'],
+      latitude: 24.918,
+      longitude: 67.098,
+      radiusMeters: 4500,
     ),
     PlaceArea(
       id: 'bahadurabad',
       label: 'Bahadurabad',
-      matchTerms: ['bahadurabad'],
-      latitude: 24.8790,
-      longitude: 67.0700,
-    ),
-    PlaceArea(
-      id: 'tipu_sultan',
-      label: 'Tipu Sultan',
-      matchTerms: ['tipu sultan'],
-      latitude: 24.8840,
-      longitude: 67.0640,
-    ),
-    PlaceArea(
-      id: 'gulshan',
-      label: 'Gulshan',
-      matchTerms: ['gulshan'],
-      latitude: 24.9200,
-      longitude: 67.0900,
+      matchTerms: ['bahadurabad', 'tipu sultan'],
+      latitude: 24.878,
+      longitude: 67.071,
+      radiusMeters: 3500,
     ),
   ];
 
-  /// Returns the matching area, or null for "All areas".
+  /// Returns the matching area, or null for "All Karachi".
   static PlaceArea? areaById(String id) {
     final key = id.trim().toLowerCase();
     if (key.isEmpty || key == 'all') return null;
@@ -187,8 +184,9 @@ abstract class CoffeePlacesProvider {
 ///
 /// Endpoint: `GET https://api.geoapify.com/v2/places` with `categories`,
 /// `filter`, `limit` and `apiKey`. The default filter is the Karachi
-/// bounding box; a neighbourhood chip adds `bias=proximity:<lon>,<lat>`, and
-/// an explicit centre + radius switches to `filter=circle:<lon>,<lat>,<m>`.
+/// bounding box; a neighbourhood chip switches to its
+/// `filter=circle:<lon>,<lat>,<radiusMeters>` so North Nazimabad, Gulshan and
+/// Bahadurabad spots are not cut off by a low limit.
 class GeoapifyCoffeeService implements CoffeePlacesProvider {
   GeoapifyCoffeeService({
     http.Client? client,
@@ -207,7 +205,9 @@ class GeoapifyCoffeeService implements CoffeePlacesProvider {
   /// Karachi bounding box as `lon1,lat1,lon2,lat2`.
   static const String karachiRect = 'rect:66.90,24.75,67.25,25.05';
 
-  static const int defaultLimit = 50;
+  /// Geoapify allows up to 500 per request; 200 covers all Karachi cafés
+  /// without letting Saddar, Clifton and DHA fill every slot.
+  static const int defaultLimit = 200;
 
   final http.Client _client;
   final String _apiKey;
@@ -222,9 +222,11 @@ class GeoapifyCoffeeService implements CoffeePlacesProvider {
 
   String get endpoint => _endpoint;
 
-  /// Builds the request URI. A positive [radiusMeters] with a centre uses a
-  /// circle filter; otherwise the Karachi rect is used, with a proximity bias
-  /// when [area] matches a known neighbourhood.
+  /// Builds the request URI.
+  ///
+  /// An explicit centre + [radiusMeters] uses `filter=circle:`; otherwise a
+  /// known neighbourhood [area] uses its own circle centre and radius; all
+  /// other searches use the Karachi bounding box.
   Uri buildUri({
     String? area,
     double? latitude,
@@ -238,11 +240,12 @@ class GeoapifyCoffeeService implements CoffeePlacesProvider {
       params['filter'] =
           'circle:${_coord(longitude)},${_coord(latitude)},${radiusMeters.round()}';
     } else {
-      params['filter'] = karachiRect;
       final center = PlaceArea.byName(area);
-      if (center != null && center.hasCenter) {
-        params['bias'] =
-            'proximity:${_coord(center.longitude!)},${_coord(center.latitude!)}';
+      if (center != null && center.hasCenter && center.radiusMeters > 0) {
+        params['filter'] = 'circle:${_coord(center.longitude!)},'
+            '${_coord(center.latitude!)},${center.radiusMeters.round()}';
+      } else {
+        params['filter'] = karachiRect;
       }
     }
 

@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:karachi_coffee_compass/controllers/shop_directory_controller.dart';
+import 'package:karachi_coffee_compass/services/cafes_service.dart';
 import 'package:karachi_coffee_compass/services/discounts_service.dart';
 import 'package:karachi_coffee_compass/services/maps_service.dart';
 import 'package:karachi_coffee_compass/services/places_coffee_service.dart';
@@ -135,6 +136,7 @@ ShopDirectoryController _controller({
   required http.Client geoapifyClient,
   required http.Client googleClient,
   bool useGeoapifyPrimary = true,
+  Object curatedBody = const {'shops': []},
 }) =>
     ShopDirectoryController(
       geoapifyService: GeoapifyCoffeeService(
@@ -145,13 +147,17 @@ ShopDirectoryController _controller({
         client: googleClient,
         apiKey: 'test-google-key',
       ),
+      cafesService: CafesService(
+        client: MockClient((_) async => _json(curatedBody)),
+        remoteUrl: 'https://example.test/cafes.json',
+        assetLoader: (_) async => jsonEncode(_fallbackCafes),
+      ),
       useGeoapifyPrimary: useGeoapifyPrimary,
       discountsService: DiscountsService(
         client: MockClient((_) async => _json(_feed)),
         remoteUrl: 'https://example.test/discounts.json',
         assetLoader: (_) async => '{"discounts": []}',
       ),
-      assetLoader: (_) async => jsonEncode(_fallbackCafes),
       mapsService: MapsService(launch: (_) async => true),
       notify: (_, __) {},
       clock: () => DateTime(2026, 12, 17),
@@ -200,6 +206,15 @@ void main() {
     expect(find.text('Google Maps'), findsNWidgets(2));
     // Geoapify spots have no star rating, so the card shows "Unrated".
     expect(find.text('Unrated'), findsNWidgets(2));
+    // Neighbourhood filter chips use the circle-filter labels.
+    expect(find.text('All Karachi'), findsOneWidget);
+    expect(
+      controller.areas.map((area) => area.label),
+      ['All Karachi', 'North Nazimabad', 'DHA / Clifton', 'Gulshan / Johar', 'Bahadurabad'],
+    );
+    // Hours and website from Geoapify appear on the card.
+    expect(find.text('Mo-Su 08:00-24:00'), findsOneWidget);
+    expect(find.text('https://floc.example.com'), findsOneWidget);
 
     // Pull down to refresh.
     await tester.fling(find.text('FLOC'), const Offset(0, 300), 1000);
