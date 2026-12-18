@@ -304,17 +304,12 @@ class GeoapifyCoffeeService implements CoffeePlacesProvider {
         );
       }
 
-      final features = decoded['features'];
-      if (features is! List) return const [];
-
+      final parsed = CoffeeShopModel.listFromGeoapifyResponse(
+        Map<String, dynamic>.from(decoded),
+      );
       final shops = <CoffeeShopModel>[];
       final seenIds = <String>{};
-      for (final entry in features) {
-        if (entry is! Map) continue;
-        final shop = CoffeeShopModel.fromGeoapify(
-          Map<String, dynamic>.from(entry),
-        );
-        if (shop.name.isEmpty) continue;
+      for (final shop in parsed) {
         if (shop.id.isNotEmpty && !seenIds.add(shop.id)) continue;
         shops.add(shop);
       }

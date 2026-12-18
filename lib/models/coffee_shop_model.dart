@@ -81,8 +81,11 @@ class CoffeeShopModel {
     required this.tagline,
     required this.description,
     required this.vibeTag,
-    required this.openingHours,
-    required this.rating,
+    this.openingHours,
+    this.rating,
+    this.website,
+    this.phone,
+    this.source = 'Offline Cache',
     required this.categories,
     required this.signatureDrinks,
     required this.mustTry,
@@ -104,8 +107,22 @@ class CoffeeShopModel {
   final String tagline;
   final String description;
   final String vibeTag;
-  final String openingHours;
-  final double rating;
+
+  /// Opening hours text. Null when the source does not publish hours.
+  final String? openingHours;
+
+  /// Star rating. Null for Geoapify/OpenStreetMap spots, which carry none.
+  final double? rating;
+
+  /// Public website, with `https://` added when the source omits it.
+  final String? website;
+
+  /// Contact phone number, when published.
+  final String? phone;
+
+  /// Which provider supplied this spot: `Geoapify`, `Google Fallback`, or
+  /// `Offline Cache`.
+  final String source;
   final List<ShopCategory> categories;
   final List<String> signatureDrinks;
   final List<String> mustTry;
@@ -186,7 +203,46 @@ class CoffeeShopModel {
       googlePlaceId: googlePlaceId,
       googleMapsUri: googleMapsUri,
       isOpenNow: isOpenNow,
+      website: website,
+      phone: phone,
+      source: source,
       discounts: List.unmodifiable(entries),
+      fallbackPriceRange: _fallbackPriceRange,
+    );
+  }
+
+  /// Merges curated local details (rating, hours, website, phone) onto a spot
+  /// without touching the live provider fields.
+  CoffeeShopModel copyWith({
+    double? rating,
+    String? openingHours,
+    String? website,
+    String? phone,
+  }) {
+    return CoffeeShopModel(
+      id: id,
+      name: name,
+      area: area,
+      tagline: tagline,
+      description: description,
+      vibeTag: vibeTag,
+      openingHours: openingHours ?? this.openingHours,
+      rating: rating ?? this.rating,
+      categories: categories,
+      signatureDrinks: signatureDrinks,
+      mustTry: mustTry,
+      addressHint: addressHint,
+      badges: badges,
+      menu: menu,
+      latitude: latitude,
+      longitude: longitude,
+      googlePlaceId: googlePlaceId,
+      googleMapsUri: googleMapsUri,
+      isOpenNow: isOpenNow,
+      website: website ?? this.website,
+      phone: phone ?? this.phone,
+      source: source,
+      discounts: discounts,
       fallbackPriceRange: _fallbackPriceRange,
     );
   }
@@ -296,8 +352,10 @@ class CoffeeShopModel {
       tagline: _string(json['tagline']),
       description: _string(json['description']),
       vibeTag: _string(json['vibeTag'] ?? json['vibe']),
-      openingHours: _string(json['openingHours'] ?? json['hours']),
-      rating: _double(json['rating']),
+      openingHours: _nullableString(json['openingHours'] ?? json['hours']),
+      rating: _nullableDouble(json['rating']),
+      website: _nullableString(json['website']),
+      phone: _nullableString(json['phone']),
       categories: categories.isEmpty
           ? const [ShopCategory.specialtyCoffee]
           : categories,
@@ -318,16 +376,78 @@ class CoffeeShopModel {
     );
   }
 
+  /// Geoapify category ids that mark a feature as a café.
+  static const Set<String> cafeCategories = {
+    'catering.cafe',
+    'catering.cafe.coffee_shop',
+    'catering.cafe.coffee',
+  };
+
+  /// Strict café check for one Geoapify GeoJSON feature.
+  ///
+  /// Rejects unnamed features and anything that is not a café: a feature must
+  /// carry a café category, or its OpenStreetMap raw tags must say
+  /// `amenity=cafe`, `shop=coffee`, or a cuisine that mentions coffee. Shops,
+  /// car dealers, jewellers, salons and other non-café places fail this check.
+  static bool isValidCafeFeature(Map<String, dynamic> feature) {
+    final rawProps = feature['properties'];
+    if (rawProps is! Map) return false;
+    final props = Map<String, dynamic>.from(rawProps);
+    if (_string(props['name']).isEmpty) return false;
+
+    final categories = props['categories'];
+    if (categories is List &&
+        categories.any(
+          (entry) => entry is String && cafeCategories.contains(entry),
+        )) {
+      return true;
+    }
+
+    final datasource = props['datasource'];
+    if (datasource is Map) {
+      final raw = datasource['raw'];
+      if (raw is Map) {
+        if (raw['amenity']?.toString().trim().toLowerCase() == 'cafe') {
+          return true;
+        }
+        if (raw['shop']?.toString().trim().toLowerCase() == 'coffee') {
+          return true;
+        }
+        final cuisine = raw['cuisine'];
+        if (cuisine is String && cuisine.toLowerCase().contains('coffee')) {
+          return true;
+        }
+        if (cuisine is List &&
+            cuisine.any(
+              (entry) =>
+                  entry?.toString().toLowerCase().contains('coffee') ?? false,
+            )) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /// Parses one GeoJSON feature from a Geoapify Places API v2 reply.
   ///
-  /// Unnamed entries keep an empty [name]; the provider skips them. When the
-  /// feature has coordinates a key-free Google Maps search link is built from
-  /// them.
-  factory CoffeeShopModel.fromGeoapify(Map<String, dynamic> feature) {
+  /// Returns null unless [isValidCafeFeature] passes and the feature carries
+  /// coordinates. Geoapify/OpenStreetMap has no star ratings, so [rating] is
+  /// null; hours, website and phone are read from the properties or the raw
+  /// OpenStreetMap tags.
+  static CoffeeShopModel? fromGeoapify(Map<String, dynamic> feature) {
+    if (!isValidCafeFeature(feature)) return null;
+
     final rawProps = feature['properties'];
     final props = rawProps is Map
         ? Map<String, dynamic>.from(rawProps)
         : const <String, dynamic>{};
+
+    final datasource = props['datasource'];
+    Map<String, dynamic> raw = const <String, dynamic>{};
+    if (datasource is Map && datasource['raw'] is Map) {
+      raw = Map<String, dynamic>.from(datasource['raw'] as Map);
+    }
 
     final id = _string(props['place_id']);
     final name = _string(props['name']);
@@ -346,28 +466,22 @@ class CoffeeShopModel {
         }
       }
     }
+    if (latitude == null || longitude == null) return null;
+
+    final openingHours = _text(props['opening_hours']) ?? _text(raw['opening_hours']);
+
+    var website = _text(props['website']) ?? _text(raw['website']);
+    if (website != null &&
+        !RegExp(r'^https?://', caseSensitive: false).hasMatch(website)) {
+      website = 'https://$website';
+    }
+
+    final contact = props['contact'];
+    final phone = (contact is Map ? _text(contact['phone']) : null) ??
+        _text(raw['phone']) ??
+        _text(raw['mobile']);
 
     final area = _areaFromAddress(address);
-    // Search by name and address so Google Maps opens the named place. Fall
-    // back to coordinates only when there is no name to search for.
-    final locality = address.isNotEmpty ? address : area;
-    final String query;
-    if (name.isEmpty) {
-      query = locality;
-    } else if (locality.isEmpty) {
-      query = name;
-    } else if (locality.toLowerCase().startsWith(name.toLowerCase())) {
-      // Geoapify often puts the name at the start of the formatted address.
-      query = locality;
-    } else {
-      query = '$name, $locality';
-    }
-    final mapsUri = query.isNotEmpty
-        ? 'https://www.google.com/maps/search/?api=1&query='
-            '${Uri.encodeQueryComponent(query)}'
-        : latitude != null && longitude != null
-            ? 'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude'
-            : null;
 
     return CoffeeShopModel(
       id: id.isEmpty ? _slug(name) : id,
@@ -379,8 +493,11 @@ class CoffeeShopModel {
           'Live listing from Geoapify. Check the address, coordinates and '
           'card discounts before you head out.',
       vibeTag: 'Geoapify listing',
-      openingHours: '',
-      rating: _double(props['rating']),
+      openingHours: openingHours,
+      rating: null,
+      website: website,
+      phone: phone,
+      source: 'Geoapify',
       categories: const [ShopCategory.specialtyCoffee],
       signatureDrinks: const [],
       mustTry: const [],
@@ -388,9 +505,28 @@ class CoffeeShopModel {
       badges: const [],
       latitude: latitude,
       longitude: longitude,
-      googleMapsUri: mapsUri,
+      googleMapsUri:
+          'https://www.google.com/maps/search/?api=1&query=$latitude,$longitude',
       isOpenNow: null,
     );
+  }
+
+  /// Parses every `features` entry of a Geoapify reply, dropping invalid or
+  /// non-café features (null entries).
+  static List<CoffeeShopModel> listFromGeoapifyResponse(
+    Map<String, dynamic> json,
+  ) {
+    final features = json['features'];
+    if (features is! List) return const [];
+    final shops = <CoffeeShopModel>[];
+    for (final entry in features) {
+      if (entry is! Map) continue;
+      final shop = CoffeeShopModel.fromGeoapify(
+        Map<String, dynamic>.from(entry),
+      );
+      if (shop != null) shops.add(shop);
+    }
+    return List.unmodifiable(shops);
   }
 
   /// Parses one place from a Google Places API (New) `places:searchText` reply.
@@ -442,8 +578,12 @@ class CoffeeShopModel {
           'Live listing from Google Places. Check today\'s hours, rating and '
           'card discounts before you head out.',
       vibeTag: 'Google Places listing',
-      openingHours: openingHours.join('\n'),
-      rating: _double(json['rating']),
+      openingHours:
+          openingHours.isEmpty ? null : openingHours.join('\n'),
+      rating: _nullableDouble(json['rating']),
+      website: _nullableString(json['websiteUri']),
+      phone: _nullableString(json['nationalPhoneNumber']),
+      source: 'Google Fallback',
       categories: const [ShopCategory.specialtyCoffee],
       signatureDrinks: const [],
       mustTry: const [],
@@ -522,14 +662,17 @@ class CoffeeShopModel {
 
   static String _string(Object? value) => value?.toString().trim() ?? '';
 
+  static String? _text(Object? value) {
+    if (value is String) {
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+    return null;
+  }
+
   static String? _nullableString(Object? value) {
     final text = _string(value);
     return text.isEmpty ? null : text;
-  }
-
-  static double _double(Object? value) {
-    if (value is num) return value.toDouble();
-    return double.tryParse(value?.toString() ?? '') ?? 0;
   }
 
   static double? _nullableDouble(Object? value) {

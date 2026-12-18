@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../controllers/shop_directory_controller.dart';
 import '../models/coffee_shop_model.dart';
@@ -77,16 +78,20 @@ class _ShopQuickSheet extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      Icons.star_rounded,
-                      size: 14,
-                      color: AppColors.caramel,
-                    ),
-                    const SizedBox(width: 3),
+                    if (shop.rating != null) ...[
+                      const Icon(
+                        Icons.star_rounded,
+                        size: 14,
+                        color: AppColors.caramel,
+                      ),
+                      const SizedBox(width: 3),
+                    ],
                     Text(
-                      shop.rating.toStringAsFixed(1),
+                      shop.rating?.toStringAsFixed(1) ?? 'Unrated',
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: AppColors.espresso,
+                        color: shop.rating == null
+                            ? AppColors.mutedGray
+                            : AppColors.espresso,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -99,10 +104,30 @@ class _ShopQuickSheet extends StatelessWidget {
           _InfoRow(
             icon: Icons.schedule_rounded,
             label: 'Opening hours',
-            value: shop.openingHours.trim().isEmpty
+            value: (shop.openingHours ?? '').trim().isEmpty
                 ? shop.openNowLabel
-                : shop.openingHours,
+                : shop.openingHours!.trim(),
           ),
+          if (shop.phone != null && shop.phone!.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _InfoRow(
+              icon: Icons.phone_outlined,
+              label: 'Phone',
+              value: shop.phone!.trim(),
+            ),
+          ],
+          if (shop.website != null && shop.website!.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _InfoRow(
+              icon: Icons.language_rounded,
+              label: 'Website',
+              value: shop.website!.trim(),
+              onTap: () => launchUrl(
+                Uri.parse(shop.website!.trim()),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
+          ],
           if (shop.menu.isNotEmpty) ...[
             const SizedBox(height: 10),
             _InfoRow(
@@ -198,15 +223,25 @@ class _InfoRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.onTap,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final text = Text(
+      value,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: onTap == null ? AppColors.charcoal : AppColors.caramelDeep,
+        fontWeight: FontWeight.w500,
+        decoration: onTap == null ? null : TextDecoration.underline,
+      ),
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -217,13 +252,9 @@ class _InfoRow extends StatelessWidget {
           child: Text(label, style: theme.textTheme.bodySmall),
         ),
         Expanded(
-          child: Text(
-            value,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.charcoal,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
+          child: onTap == null
+              ? text
+              : InkWell(onTap: onTap, child: text),
         ),
       ],
     );

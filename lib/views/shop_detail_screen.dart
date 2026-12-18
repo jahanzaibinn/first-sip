@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../controllers/navigation_controller.dart';
 import '../controllers/shop_directory_controller.dart';
@@ -26,6 +27,9 @@ class ShopDetailScreen extends StatelessWidget {
     if (shop == null) return const _MissingShopScreen();
     final theme = Theme.of(context);
     final directory = Get.find<ShopDirectoryController>();
+    final hours = shop.openingHours?.trim() ?? '';
+    final phone = shop.phone?.trim() ?? '';
+    final website = shop.website?.trim() ?? '';
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -49,10 +53,28 @@ class ShopDetailScreen extends StatelessWidget {
                       _InfoRow(
                         icon: Icons.schedule_rounded,
                         label: 'Hours',
-                        value: shop.openingHours.trim().isEmpty
-                            ? shop.openNowLabel
-                            : shop.openingHours,
+                        value: hours.isEmpty ? shop.openNowLabel : hours,
                       ),
+                      if (phone.isNotEmpty) ...[
+                        const _InfoDivider(),
+                        _InfoRow(
+                          icon: Icons.phone_outlined,
+                          label: 'Phone',
+                          value: phone,
+                        ),
+                      ],
+                      if (website.isNotEmpty) ...[
+                        const _InfoDivider(),
+                        _InfoRow(
+                          icon: Icons.language_rounded,
+                          label: 'Website',
+                          value: website,
+                          onTap: () => launchUrl(
+                            Uri.parse(website),
+                            mode: LaunchMode.externalApplication,
+                          ),
+                        ),
+                      ],
                       if (shop.menu.isNotEmpty) ...[
                         const _InfoDivider(),
                         _InfoRow(
@@ -404,16 +426,20 @@ class _DetailHero extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 14,
-                            color: AppColors.caramel,
-                          ),
-                          const SizedBox(width: 3),
+                          if (shop.rating != null) ...[
+                            const Icon(
+                              Icons.star_rounded,
+                              size: 14,
+                              color: AppColors.caramel,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
                           Text(
-                            shop.rating.toStringAsFixed(1),
+                            shop.rating?.toStringAsFixed(1) ?? 'Unrated',
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: AppColors.cream,
+                              color: shop.rating == null
+                                  ? AppColors.cream.withValues(alpha: 0.7)
+                                  : AppColors.cream,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -595,15 +621,26 @@ class _InfoRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.onTap,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final text = Text(
+      value,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: onTap == null ? AppColors.charcoal : AppColors.caramelDeep,
+        fontWeight: FontWeight.w500,
+        height: 1.45,
+        decoration: onTap == null ? null : TextDecoration.underline,
+      ),
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -614,14 +651,9 @@ class _InfoRow extends StatelessWidget {
           child: Text(label, style: theme.textTheme.bodySmall),
         ),
         Expanded(
-          child: Text(
-            value,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.charcoal,
-              fontWeight: FontWeight.w500,
-              height: 1.45,
-            ),
-          ),
+          child: onTap == null
+              ? text
+              : InkWell(onTap: onTap, child: text),
         ),
       ],
     );

@@ -20,9 +20,13 @@ const _geoapify = {
       'properties': {
         'place_id': 'geo_floc_1',
         'name': 'FLOC',
+        'categories': ['catering.cafe'],
         'formatted': 'Khayaban-e-Ittehad, DHA Phase 5, Karachi',
         'lat': 24.818757,
         'lon': 67.039538,
+        'opening_hours': 'Mo-Su 08:00-24:00',
+        'website': 'https://floc.example.com',
+        'contact': {'phone': '+92 21 111 222 333'},
       },
       'geometry': {
         'type': 'Point',
@@ -34,6 +38,7 @@ const _geoapify = {
       'properties': {
         'place_id': 'geo_esquires_1',
         'name': 'Esquires Coffee',
+        'categories': ['catering.cafe.coffee_shop'],
         'formatted': 'Clifton Block 4, Karachi',
         'lat': 24.81345,
         'lon': 67.02986,
@@ -193,6 +198,8 @@ void main() {
     expect(find.text('Meezan Bank · 50% off'), findsOneWidget);
     expect(find.text('HBL · 40% off'), findsOneWidget);
     expect(find.text('Google Maps'), findsNWidgets(2));
+    // Geoapify spots have no star rating, so the card shows "Unrated".
+    expect(find.text('Unrated'), findsNWidgets(2));
 
     // Pull down to refresh.
     await tester.fling(find.text('FLOC'), const Offset(0, 300), 1000);
@@ -213,6 +220,16 @@ void main() {
     expect(find.text('Card discounts'), findsOneWidget);
     expect(find.text('HBL'), findsOneWidget);
     expect(find.textContaining('Valid until 31 Dec 2027'), findsWidgets);
+    // Hours, phone and website from Geoapify are shown on the detail screen.
+    expect(find.text('Mo-Su 08:00-24:00'), findsOneWidget);
+    expect(find.text('+92 21 111 222 333'), findsOneWidget);
+    expect(find.text('https://floc.example.com'), findsOneWidget);
+    expect(find.text('Unrated'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Google Maps'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Google Maps'), findsOneWidget);
   });
 

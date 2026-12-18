@@ -33,10 +33,12 @@ class _CategoryBadge extends StatelessWidget {
 class _RatingPill extends StatelessWidget {
   const _RatingPill({required this.rating});
 
-  final double rating;
+  /// Null when the provider has no star rating (Geoapify/OpenStreetMap).
+  final double? rating;
 
   @override
   Widget build(BuildContext context) {
+    final value = rating;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
@@ -46,12 +48,16 @@ class _RatingPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.star_rounded, size: 13, color: AppColors.caramel),
-          const SizedBox(width: 3),
+          if (value != null) ...[
+            const Icon(Icons.star_rounded, size: 13, color: AppColors.caramel),
+            const SizedBox(width: 3),
+          ],
           Text(
-            rating > 0 ? rating.toStringAsFixed(1) : 'New',
+            value == null ? 'Unrated' : value.toStringAsFixed(1),
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: AppColors.espresso,
+                  color: value == null
+                      ? AppColors.mutedGray
+                      : AppColors.espresso,
                   fontWeight: FontWeight.w600,
                 ),
           ),

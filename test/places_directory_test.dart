@@ -48,11 +48,15 @@ const Map<String, dynamic> _geoapifyPayload = {
       'properties': {
         'place_id': 'geo_floc_1',
         'name': 'FLOC',
+        'categories': ['catering.cafe', 'catering.cafe.coffee_shop'],
         'formatted':
             'Khayaban-e-Ittehad, DHA Phase 5, Karachi, Sindh, Pakistan',
         'address_line2': 'DHA Phase 5, Karachi, Sindh, Pakistan',
         'lat': 24.818757,
         'lon': 67.039538,
+        'opening_hours': 'Mo-Su 08:00-24:00',
+        'website': 'floc.example.com',
+        'contact': {'phone': '+92 21 111 222 333'},
       },
       'geometry': {
         'type': 'Point',
@@ -64,6 +68,7 @@ const Map<String, dynamic> _geoapifyPayload = {
       'properties': {
         'place_id': 'geo_esquires_1',
         'name': 'Esquires Coffee',
+        'categories': ['catering.cafe.coffee'],
         'address_line2': 'Clifton Block 4, Karachi, Sindh, Pakistan',
         'lat': 24.81345,
         'lon': 67.02986,
@@ -75,7 +80,75 @@ const Map<String, dynamic> _geoapifyPayload = {
     },
     {
       'type': 'Feature',
-      'properties': {'place_id': 'geo_unnamed', 'lat': 24.8, 'lon': 67.0},
+      'properties': {
+        'place_id': 'geo_raw_cafe',
+        'name': 'Raw Tag Cafe',
+        'categories': ['commercial.food_and_drink'],
+        'address_line2': 'Saddar, Karachi, Sindh, Pakistan',
+        'lat': 24.86,
+        'lon': 67.02,
+        'datasource': {
+          'raw': {
+            'amenity': 'cafe',
+            'opening_hours': 'Mo-Fr 09:00-18:00',
+            'website': 'https://rawcafe.example.com',
+            'phone': '+92 21 555 0000',
+          },
+        },
+      },
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [67.02, 24.86],
+      },
+    },
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_unnamed',
+        'categories': ['catering.cafe'],
+        'lat': 24.8,
+        'lon': 67.0,
+      },
+    },
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_store',
+        'name': 'Karachi General Store',
+        'categories': ['commercial.supermarket', 'commercial'],
+        'lat': 24.81,
+        'lon': 67.01,
+      },
+    },
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_car_dealer',
+        'name': 'Karachi Motors',
+        'categories': ['commercial.vehicle.car_dealer'],
+        'lat': 24.82,
+        'lon': 67.02,
+      },
+    },
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_jeweler',
+        'name': 'Gold Palace Jewellers',
+        'categories': ['commercial.jewelry'],
+        'lat': 24.83,
+        'lon': 67.03,
+      },
+    },
+    {
+      'type': 'Feature',
+      'properties': {
+        'place_id': 'geo_salon',
+        'name': 'Glow Beauty Salon',
+        'categories': ['commercial.beauty.salon'],
+        'lat': 24.84,
+        'lon': 67.04,
+      },
     },
   ],
 };
@@ -248,9 +321,12 @@ void main() {
       expect(uri.queryParameters['apiKey'], 'geo-key');
       expect(uri.queryParameters['bias'], isNull);
 
-      // The unnamed feature is skipped, leaving two named cafés.
-      expect(shops, hasLength(2));
-      expect(shops.map((shop) => shop.name), ['FLOC', 'Esquires Coffee']);
+      // Unnamed and non-café features are rejected, leaving three cafés.
+      expect(shops, hasLength(3));
+      expect(
+        shops.map((shop) => shop.name),
+        ['FLOC', 'Esquires Coffee', 'Raw Tag Cafe'],
+      );
       expect(service.sourceLabel, 'Geoapify');
     });
 
@@ -271,19 +347,95 @@ void main() {
       expect(floc.longitude, closeTo(67.039538, 1e-6));
       expect(
         floc.googleMapsUri,
-        'https://www.google.com/maps/search/?api=1&query=FLOC%2C+Khayaban-e-Ittehad%2C+DHA+Phase+5%2C+Karachi%2C+Sindh%2C+Pakistan',
+        'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
       );
       expect(floc.googlePlaceId, isNull);
       expect(floc.isOpenNow, isNull);
       expect(floc.coordinatesLabel, '24.8188, 67.0395');
+      expect(floc.rating, isNull);
+      expect(floc.source, 'Geoapify');
+      expect(floc.openingHours, 'Mo-Su 08:00-24:00');
+      expect(floc.website, 'https://floc.example.com');
+      expect(floc.phone, '+92 21 111 222 333');
 
       // No `formatted` field: address falls back to `address_line2` and the
       // coordinates fall back to the GeoJSON geometry.
-      final esquires = shops.last;
+      final esquires = shops[1];
       expect(esquires.area, 'Clifton');
       expect(esquires.addressHint, 'Clifton Block 4, Karachi, Sindh, Pakistan');
       expect(esquires.latitude, closeTo(24.81345, 1e-6));
       expect(esquires.longitude, closeTo(67.02986, 1e-6));
+      expect(esquires.openingHours, isNull);
+      expect(esquires.website, isNull);
+      expect(esquires.phone, isNull);
+
+      // Valid café through raw OpenStreetMap tags, not a café category.
+      final rawCafe = shops[2];
+      expect(rawCafe.openingHours, 'Mo-Fr 09:00-18:00');
+      expect(rawCafe.website, 'https://rawcafe.example.com');
+      expect(rawCafe.phone, '+92 21 555 0000');
+    });
+
+    test('rejects non-café features and keeps only valid cafés', () {
+      final features = (_geoapifyPayload['features'] as List)
+          .cast<Map<String, dynamic>>();
+      final valid = features
+          .where(CoffeeShopModel.isValidCafeFeature)
+          .map((feature) => feature['properties']['name'])
+          .toList();
+      expect(valid, ['FLOC', 'Esquires Coffee', 'Raw Tag Cafe']);
+
+      // A store, car dealer, jeweller or salon never passes, even when the
+      // raw tags mention a café-like value on another field.
+      for (final name in [
+        'Karachi General Store',
+        'Karachi Motors',
+        'Gold Palace Jewellers',
+        'Glow Beauty Salon',
+      ]) {
+        final feature = features.firstWhere(
+          (entry) => entry['properties']['name'] == name,
+        );
+        expect(CoffeeShopModel.isValidCafeFeature(feature), isFalse,
+            reason: name);
+        expect(CoffeeShopModel.fromGeoapify(feature), isNull, reason: name);
+      }
+
+      // Missing coordinates also yields null.
+      expect(
+        CoffeeShopModel.fromGeoapify(const {
+          'properties': {
+            'name': 'No Coords Cafe',
+            'categories': ['catering.cafe'],
+          },
+        }),
+        isNull,
+      );
+    });
+
+    test('listFromGeoapifyResponse drops null entries', () {
+      final shops = CoffeeShopModel.listFromGeoapifyResponse(_geoapifyPayload);
+      expect(shops, hasLength(3));
+      expect(shops.every((shop) => shop.rating == null), isTrue);
+      expect(CoffeeShopModel.listFromGeoapifyResponse(const {}), isEmpty);
+    });
+
+    test('copyWith merges curated rating, hours, website and phone', () {
+      final base = CoffeeShopModel.fromGeoapify(
+        (_geoapifyPayload['features'] as List).first as Map<String, dynamic>,
+      )!;
+      final curated = base.copyWith(
+        rating: 4.6,
+        openingHours: '8 AM – 12 AM',
+        website: 'https://curated.example.com',
+        phone: '+92 300 0000000',
+      );
+      expect(curated.rating, 4.6);
+      expect(curated.openingHours, '8 AM – 12 AM');
+      expect(curated.website, 'https://curated.example.com');
+      expect(curated.phone, '+92 300 0000000');
+      expect(curated.name, base.name);
+      expect(curated.source, 'Geoapify');
     });
 
     test('biases toward a neighbourhood chip and supports circle search', () {
@@ -419,11 +571,12 @@ void main() {
       expect(floc.latitude, closeTo(24.818757, 1e-6));
       expect(floc.longitude, closeTo(67.039538, 1e-6));
       expect(floc.openingHours, contains('Monday'));
+      expect(floc.source, 'Google Fallback');
 
       final esquires = shops.last;
       expect(esquires.isOpenNow, isFalse);
       expect(esquires.area, 'Clifton');
-      expect(esquires.openingHours, isEmpty);
+      expect(esquires.openingHours, isNull);
     });
 
     test('throws a readable error when the API key is missing', () async {
@@ -582,7 +735,7 @@ void main() {
       expect(controller.usingFallback.value, isFalse);
       expect(controller.activeSource.value, 'Geoapify');
       expect(controller.lastSyncLabel, startsWith('Live from Geoapify'));
-      expect(controller.shops, hasLength(2));
+      expect(controller.shops, hasLength(3));
       // Google is never called when Geoapify succeeds.
       expect(googleQueries, isEmpty);
       expect(geoUris.single.queryParameters['categories'], 'catering.cafe');
@@ -721,7 +874,7 @@ void main() {
 
       expect(
         launched.toString(),
-        'https://www.google.com/maps/search/?api=1&query=FLOC%2C+Khayaban-e-Ittehad%2C+DHA+Phase+5%2C+Karachi%2C+Sindh%2C+Pakistan',
+        'https://www.google.com/maps/search/?api=1&query=24.818757,67.039538',
       );
     });
   });
@@ -897,7 +1050,7 @@ void main() {
 
       expect(shop.name, 'Plain Coffee');
       expect(shop.googlePlaceId, 'ChIJ_plain');
-      expect(shop.rating, 0);
+      expect(shop.rating, isNull);
       expect(shop.isOpenNow, isNull);
       expect(shop.openNowLabel, 'Hours not listed');
       expect(shop.hasCoordinates, isFalse);

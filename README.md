@@ -99,12 +99,21 @@ joins the list with active bank card discounts. Both providers implement the
   `limit=50` and `apiKey`. A neighbourhood chip adds
   `bias=proximity:<lon>,<lat>`; callers can pass a centre and `radiusMeters` to
   use `filter=circle:<lon>,<lat>,<m>` instead.
-  `CoffeeShopModel.fromGeoapify` maps each GeoJSON feature: `properties.place_id`
-  → `id`, `properties.name` → `name` (unnamed entries are skipped),
-  `properties.formatted` (or `address_line2`) → address, `lat`/`lon` →
-  coordinates, and a key-free callback link
-  `https://www.google.com/maps/search/?api=1&query=<name>, <address>` →
-  `googleMapsUri` (coordinates are used only when the feature has no name).
+  `CoffeeShopModel.isValidCafeFeature` rejects every feature that is not a
+  café before parsing: the name must be present, and `properties.categories`
+  must contain `catering.cafe`, `catering.cafe.coffee_shop` or
+  `catering.cafe.coffee`, or `properties.datasource.raw` must have
+  `amenity=cafe`, `shop=coffee` or a `cuisine` that mentions coffee. Stores,
+  car dealers, jewellers, salons and other non-café places are dropped.
+  `CoffeeShopModel.fromGeoapify` returns `null` for invalid features or
+  missing coordinates, and `listFromGeoapifyResponse` filters out those null
+  entries. It maps `properties.place_id` → `id`, `properties.name` → `name`,
+  `properties.formatted` (or `address_line2`) → address, `lat`/`lon` (or
+  `geometry.coordinates`) → coordinates, `opening_hours`, `website` (with
+  `https://` added when missing) and `contact.phone` / `raw.phone` /
+  `raw.mobile` → `phone`. `rating` is `null` because Geoapify/OpenStreetMap
+  has no star ratings, `source` is `Geoapify`, and `googleMapsUri` is
+  `https://www.google.com/maps/search/?api=1&query=<lat>,<lon>`.
 - **Fallback chain:** when Geoapify fails (timeout, non-200, quota error or an
   empty result) the controller tries `GooglePlacesCoffeeService` (only if a
   Google key is set). That preserved provider sends `POST` to
