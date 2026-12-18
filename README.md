@@ -176,6 +176,14 @@ pushed, revoke it in the provider dashboard (Geoapify → API keys; Google
 Cloud → APIs & Services → Credentials), create a new key, and restrict it to
 the app or web origins. Then pass the new key only with `--dart-define`.
 
+> **Leaked key notice:** commit `3ba9c8e` on `main` ("api key uploaded")
+> added a real Geoapify key as the default value in
+> `lib/services/places_coffee_service.dart`. The default was removed, but the
+> old commit still exists in git history. Revoke that Geoapify key now and
+> create a new one. If the history must be clean too, rewrite the branch
+> with `git filter-repo` or BFG and force-push after coordinating with the
+> team.
+
 Get the Geoapify key from your Geoapify account and enable **Places API v2**
 (the free plan includes daily credits). The Google key needs **Places API
 (New)** enabled in Google Cloud. Restrict client keys to the app or web
