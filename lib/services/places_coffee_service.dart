@@ -26,7 +26,7 @@ class PlacesConfig {
 
   static const String geoapifyApiKey = String.fromEnvironment(
     'GEOAPIFY_API_KEY',
-    defaultValue: 'YOUR_GEOAPIFY_API_KEY',
+    defaultValue: '2a52c9add1cf4f7681bc33c52f533933',
   );
 
   /// Preserved for the Google Places fallback / callback path. Empty means
